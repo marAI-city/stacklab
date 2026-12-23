@@ -1,9 +1,9 @@
 // Stack Lab study flow: consent -> how-to -> practice -> game 1 -> questions -> game 2 -> questions -> comparison
 // -> background -> optional bonus game -> upload -> debrief. URL flags: ?debug (HUD), ?bot (auto-play + auto-answer),
 // ?fast (short games), ?cond=kl_mid&order=fair-first (fix the assignment), ?endpoint=URL (override CONFIG.ENDPOINT).
-import * as C from "./core.js";
-import { Game } from "./game.js";
-import { CONFIG } from "./config.js";
+(function () {
+"use strict";
+const C = window.StackCore, Game = window.StackGame.Game, CONFIG = window.STACKLAB_CONFIG;
 
 const URLQ = new URLSearchParams(location.search);
 const DEBUG = URLQ.has("debug"), BOT = URLQ.has("bot"), FAST = URLQ.has("fast");
@@ -23,7 +23,7 @@ const fairFirst = URLQ.has("order") ? URLQ.get("order") === "fair-first" : Math.
 const ORDER = fairFirst ? ["fair", directed] : [directed, "fair"];
 const pid = rid(10);
 const S = {
-  v: CONFIG.VERSION, pid, code: pid.slice(0, 6).toUpperCase(), started: new Date().toISOString(),
+  v: CONFIG.VERSION, phase: CONFIG.PHASE, pid, code: pid.slice(0, 6).toUpperCase(), started: new Date().toISOString(),
   directed, order: ORDER, test: DEBUG || BOT || FAST,
   env: { ua: navigator.userAgent, lang: navigator.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     sw: screen.width, sh: screen.height, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
@@ -419,3 +419,4 @@ async function main() {
   await finish();
 }
 main().catch(e => { if (e.message !== "not adult") { console.error(e); app.insertAdjacentHTML("beforeend", `<p style="color:#b4361f">오류: ${e.message}</p>`); } });
+})();

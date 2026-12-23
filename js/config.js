@@ -1,5 +1,7 @@
-// ===== Fill these in before running the study =====
-export const CONFIG = {
+// ===== Fill these in before running the study (plain script: no build step needed after editing) =====
+window.STACKLAB_CONFIG = {
+  // "pilot" while friends test the site, "main" for the IRB-approved study (stored with every record)
+  PHASE: "pilot",
   // Google Apps Script web-app URL that stores the data (see apps_script/README.md). Empty = no upload (download button only).
   ENDPOINT: "",
   // Shown on the consent / debrief pages

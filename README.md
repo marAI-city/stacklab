@@ -22,7 +22,8 @@ Conditions (one per participant, against fair, order randomised): `kl_low` B=0.3
 | `index.html`, `css/`, `js/app.js` | study flow (consent, how-to, practice, games, questions, bonus, upload, debrief) |
 | `js/core.js` | rules, player model, belief observer, director (shared with the simulations) |
 | `js/game.js` | real-time game loop and telemetry |
-| `js/config.js` | **edit before the study**: data endpoint, IRB number/contact, durations, conditions |
+| `js/config.js` | **edit before the study**: phase (pilot/main), data endpoint, IRB number/contact, durations, conditions |
+| `js/engine.js` | generated browser bundle of core.js + game.js (`node tools/build.mjs`) |
 | `apps_script/` | Google Apps Script data receiver + setup steps |
 | `sim/` | node simulations (`sim_director.mjs`) and the headless browser test (`browser_test.mjs`) |
 
@@ -31,4 +32,5 @@ Conditions (one per participant, against fair, order randomised): `kl_low` B=0.3
 fixed assignment · `?endpoint=URL` override the data endpoint. Runs with any of `debug/bot/fast` are marked `test`.
 
 ## Local run
-`python -m http.server 8765` in this folder, then open http://localhost:8765/ (ES modules need http, not file://).
+Double-click `index.html` (works from file://). After editing `js/core.js` or `js/game.js` run `node tools/build.mjs`
+to regenerate `js/engine.js` (the browser bundle). `js/config.js` and `js/app.js` are plain scripts: no build needed.

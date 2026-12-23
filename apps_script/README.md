@@ -1,19 +1,24 @@
-# Data receiver setup (Google Apps Script, about 10 minutes)
+# Data receiver setup (Google Apps Script, about 5 minutes)
 
-The game site on GitHub Pages is static, so it cannot store data by itself. A small Google Apps Script web app receives
-each participant's data when they press the final submit step and stores it in your own Google account.
+GitHub Pages only serves the page; it cannot store data, and a web page cannot write into a Google Drive folder
+anonymously (even one shared "anyone with the link can edit"). This small script runs **as the researcher** and saves
+each submission into the researcher's Drive folder. The folder therefore does **not** need to be shared; keep it
+"Restricted" so participants cannot read or change each other's data.
 
-1. In Google Drive, create a folder (e.g. `StackLab_data`). Open it and copy the ID from the URL
-   (`https://drive.google.com/drive/folders/<THIS_PART>`).
-2. Create a new Google Sheet (e.g. `StackLab_sessions`). Menu **Extensions > Apps Script**.
-3. Replace the editor content with `Code.gs` from this folder. Set `FOLDER_ID` to the folder ID. Save.
-4. **Deploy > New deployment > type: Web app**. Execute as: **Me**. Who has access: **Anyone**. Deploy and authorize
-   (Google shows an "unverified app" warning for your own script: Advanced > Go to project).
-5. Copy the Web app URL (ends with `/exec`) into `js/config.js` → `ENDPOINT: "https://script.google.com/macros/s/.../exec"`.
-6. Test: open the site with `?fast&bot` once. A row should appear in sheet `sessions` and a file `TEST_<pid>.json` in the folder.
-   Test runs are marked `test = TRUE`; delete them before the real study.
+1. Open https://script.google.com and click **New project**.
+2. Delete the editor content, paste all of `Code.gs`, and set `FOLDER_ID` to the folder ID
+   (the part after `/folders/` in the folder link). Save (Ctrl+S).
+3. In the function list at the top choose **setup** and click **Run**. Approve the permission prompt
+   (your own script shows "Google hasn't verified this app": Advanced → Go to project (unsafe) → Allow).
+   The log shows `OK`, and a spreadsheet `StackLab_sessions` appears in the folder.
+4. **Deploy → New deployment → ⚙ Select type: Web app**. Execute as: **Me**. Who has access: **Anyone**. Deploy.
+5. Copy the Web app URL (`https://script.google.com/macros/s/.../exec`) and put it in `js/config.js` → `ENDPOINT`
+   (or send it to whoever maintains the site).
 
-Notes
-- Each participant = one summary row (sheet) + one full JSON file (all key presses, piece placements, director decisions).
-- The script never receives names, emails or IP addresses. Google stores the files in your account; state this in the IRB form.
-- After editing `Code.gs`, use **Deploy > Manage deployments > Edit > Version: New version** so the same URL keeps working.
+What is stored
+- `StackLab_sessions` (sheet `sessions`): one summary row per participant.
+- One JSON file per participant (`<pid>.json`; test runs `TEST_<pid>.json`) with every key press, piece placement,
+  director decision and answer.
+- No names, emails or IP addresses are sent.
+
+After editing `Code.gs` later: **Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy** (same URL).

@@ -1,11 +1,12 @@
 /**
- * Stack Lab data receiver (Google Apps Script web app, bound to a Google Sheet).
- * - one summary row per participant in sheet "sessions"
+ * Stack Lab data receiver (standalone Google Apps Script web app; runs as the researcher, so the folder need not be shared).
  * - the full JSON (all telemetry) as one file per participant in the Drive folder FOLDER_ID
- * Deploy: Extensions > Apps Script in the Sheet, paste this file, set FOLDER_ID, Deploy > New deployment > Web app,
- *         Execute as: Me, Who has access: Anyone. Put the /exec URL into js/config.js (ENDPOINT).
+ * - one summary row per participant in the spreadsheet "StackLab_sessions" (created inside that folder on first use)
+ * Setup: script.google.com > New project > paste this file > set FOLDER_ID > run setup() once (authorise) >
+ *        Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone) > send the /exec URL to the site config.
  */
 const FOLDER_ID = "PUT_DRIVE_FOLDER_ID_HERE";
+const SHEET_FILE = "StackLab_sessions";
 const SHEET = "sessions";
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -21,8 +22,7 @@ function doPost(e) {
     const name = `${d.test ? "TEST_" : ""}${d.pid}.json`;
     if (folder.getFilesByName(name).hasNext()) return out({ ok: true, duplicate: true });   // retries are idempotent
     folder.createFile(name, raw, MimeType.PLAIN_TEXT);
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const sh = ss.getSheetByName(SHEET) || ss.insertSheet(SHEET);
+    const sh = sheet_(folder);
     const row = summarize(d);
     if (sh.getLastRow() === 0) sh.appendRow(Object.keys(row));
     sh.appendRow(Object.values(row));
@@ -32,6 +32,21 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** run once from the editor: authorises Drive/Sheets access and creates the summary spreadsheet in the folder */
+function setup() {
+  const folder = DriveApp.getFolderById(FOLDER_ID);
+  const sh = sheet_(folder);
+  Logger.log("OK: folder '%s', spreadsheet %s", folder.getName(), sh.getParent().getUrl());
+}
+
+function sheet_(folder) {
+  const it = folder.getFilesByName(SHEET_FILE);
+  let ss;
+  if (it.hasNext()) ss = SpreadsheetApp.open(it.next());
+  else { ss = SpreadsheetApp.create(SHEET_FILE); DriveApp.getFileById(ss.getId()).moveTo(folder); }
+  return ss.getSheetByName(SHEET) || ss.insertSheet(SHEET);
 }
 
 function doGet() { return out({ ok: true, service: "stacklab" }); }

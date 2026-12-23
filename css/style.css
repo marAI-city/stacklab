@@ -63,4 +63,8 @@ canvas#next { display: block; margin: 4px auto 0; }
   .side .panel { flex: 1; padding: 8px 10px; }
   .panel .v { font-size: 1.05rem; }
 }
+.panel.help { font-size: .85rem; line-height: 1.9; color: var(--ink); }
+.panel.help kbd { font-size: .75rem; padding: 0 5px; min-width: 1.6em; }
+.help-m { display: none; text-align: center; font-size: .8rem; color: var(--ink2); margin-top: 6px; }
+@media (pointer: coarse) { .panel.help { display: none; } .help-m { display: block; } }
 #dbg { position: fixed; right: 6px; bottom: 6px; font: 11px/1.35 ui-monospace, Consolas, monospace; background: rgba(0,0,0,.75); color: #cfe; padding: 6px 8px; border-radius: 6px; white-space: pre; z-index: 9; }

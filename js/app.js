@@ -68,10 +68,10 @@ async function consent() {
     <p>블록 퍼즐 게임에서 블록이 나오는 방식이 플레이 경험(재미, 긴장, 공정하다는 느낌)에 어떤 영향을 주는지 알아보는 연구입니다.</p>
     <h3>2. 참여 절차</h3>
     <ul><li>조작 연습 30초 → 게임 90초 × 2판 → 각 게임 뒤 짧은 질문 → 두 게임 비교 질문 → 배경 질문 (연령대, 게임 경험)</li>
-    <li>게임 중에 두 번 정도 잠시 멈추고 지금의 느낌을 묻습니다 (몇 초).</li>
+    <li>게임 중에 두 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다 (몇 초).</li>
     <li>마지막에 원하시면 60초 한 판을 더 할 수 있습니다 (선택).</li></ul>
     <h3>3. 수집하는 정보</h3>
-    <p>게임 조작 기록(키 입력과 블록 배치 시각), 질문 응답, 연령대·성별(선택)·게임 경험, 브라우저 종류와 화면 크기.
+    <p>게임 조작 기록(키 입력과 블록 배치 시각), 질문 응답, 연령대·게임 경험, 브라우저 종류와 화면 크기.
     <b>이름, 연락처, IP 주소 등 개인을 알아볼 수 있는 정보는 수집하지 않습니다.</b> 자료는 무작위 참여 코드로만 구분됩니다.</p>
     <h3>4. 위험과 불편, 이익</h3>
     <p>일반적인 게임을 하는 정도의 부담 외에 예상되는 위험은 없습니다. 깜빡이는 화면에 발작을 일으킨 적이 있는 분은 참여하지 마십시오. 눈이 피로하거나 불편하면 언제든 멈추셔도 됩니다. 참여로 얻는 직접적인 이익은 없으며, 결과는 더 나은 게임 설계 연구에 쓰입니다.</p>
@@ -126,7 +126,7 @@ async function goalIntro(goal, idx) {
   <ul><li><b>90초</b> 동안 <b>${goal}줄</b>을 지우는 것이 목표입니다. 목표를 달성해도 시간이 끝날 때까지 계속 하세요.</li>
   <li>블록이 맨 위까지 쌓이면 그 게임은 바로 끝납니다.</li>
   <li>두 게임은 <b>블록이 나오는 방식이 다를 수 있습니다.</b> 편하게, 평소처럼 해 주세요.</li>
-  <li>게임 중 두 번 잠시 멈추고 지금의 느낌을 묻습니다. 숫자 키(1–5)나 버튼으로 답하면 바로 이어집니다.</li></ul>
+  <li>게임 중 두 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다. 숫자 키(1–5)나 버튼으로 답하면 바로 이어집니다.</li></ul>
   <div class="row"><button class="btn" id="go">${gameName(idx)} 시작</button></div></div>`);
   const go = document.getElementById("go"); if (BOT) setTimeout(() => go.click(), 100); await waitClick(go);
 }
@@ -183,11 +183,15 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
     const s = cellPx();
     show(`<div class="stage">
       <div><div class="boardwrap"><canvas id="board" width="${C.W * s}" height="${C.H * s}"></canvas><div id="ov"></div></div>
-        <div class="touch" id="touch"><button data-a="L">◀</button><button data-a="R">▶</button><button data-a="CW">⟳</button><button data-a="SD">▼</button><button data-a="HD">⤓</button></div></div>
+        <div class="touch" id="touch"><button data-a="L">◀</button><button data-a="R">▶</button><button data-a="CW">⟳</button><button data-a="SD">▼</button><button data-a="HD">⤓</button></div>
+        <div class="help-m">◀ ▶ 이동 · ⟳ 회전 · ▼ 빨리 내리기 · ⤓ 바로 떨어뜨리기</div></div>
       <div class="side">
         <div class="panel"><div class="t">${label}</div><div class="v" id="tleft">${dur}초</div><div class="bar time"><i id="tbar"></i></div></div>
         <div class="panel"><div class="t">${practice ? "지운 줄" : "목표"}</div><div class="v" id="lines">0${practice ? "" : " / " + goal}</div>${practice ? "" : '<div class="bar"><i id="lbar"></i></div>'}</div>
         <div class="panel"><div class="t">다음 블록</div><canvas id="next" width="90" height="54"></canvas></div>
+        <div class="panel help"><div class="t">조작 방법</div>
+          <div><kbd>←</kbd> <kbd>→</kbd> 이동</div><div><kbd>↑</kbd> 또는 <kbd>X</kbd> 회전</div><div><kbd>Z</kbd> 반대로 회전</div>
+          <div><kbd>↓</kbd> 빨리 내리기</div><div><kbd>Space</kbd> 바로 내리기</div></div>
         ${quit ? '<button class="btn ghost" id="quit">그만하기</button>' : ""}
       </div></div>${DEBUG ? '<div id="dbg"></div>' : ""}`);
     const cv = document.getElementById("board"), nx = document.getElementById("next"), ov = document.getElementById("ov");
@@ -197,7 +201,7 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
     // probe times: first in [18, 40] s, second >= 22 s later and >= 12 s before the end
     const probeT = [];
     if (nProbes > 0) {
-      const a = Math.min(dur * 0.2 + Math.random() * dur * 0.25, dur - 30); probeT.push(a);
+      const a = Math.max(dur * 0.2, Math.min(dur * 0.2 + Math.random() * dur * 0.25, dur - 30)); probeT.push(a);
       if (nProbes > 1) probeT.push(a + 22 + Math.random() * Math.max(0, dur - 12 - a - 22));
     }
     let overlay = null, held = null, lastBot = 0, raf = 0, ended = false;
@@ -217,7 +221,6 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
         if (BOT) setTimeout(() => done(1 + Math.floor(Math.random() * 5)), 120);
       });
       [rec.tension, rec.tensionMs] = await ask("얼마나 긴장되나요?", "1 전혀", "5 매우");
-      [rec.luck, rec.luckMs] = await ask("지금 블록 운은 어떤가요?", "1 매우 나쁨", "5 매우 좋음");
       g.probes.push(rec); setOv(""); g.resume();
     }
     // ---- blur pause ----
@@ -286,8 +289,7 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
 
 async function postGame(idx) {
   mark("post" + idx);
-  const items = [["fun", "이번 게임은 재미있었다"], ["tense", "긴장되고 손에 땀을 쥐었다"], ["frus", "답답하거나 짜증이 났다"],
-    ["control", "결과는 내 실력대로 나왔다"], ["luck", "블록 운이 좋았다"], ["fair", "블록이 공정하게(무작위로) 나왔다"], ["again", "이 게임을 한 번 더 하고 싶다"]];
+  const items = [["fun", "이번 게임은 재미있었다"], ["tense", "긴장되고 손에 땀을 쥐었다"], ["fair", "블록이 공정하게(무작위로) 나왔다"]];
   show(`<div class="card"><h1>${gameName(idx)}에 대한 질문</h1><p class="muted">1 = 전혀 아니다, 7 = 매우 그렇다</p>
     ${items.map(([id, q]) => `<div class="q">${q}</div>${scale(id, 7, "전혀 아니다", "매우 그렇다")}`).join("")}
     <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
@@ -300,15 +302,12 @@ async function compare() {
   const two = [["1", "게임 1"], ["2", "게임 2"]];
   show(`<div class="card"><h1>두 게임 비교</h1>
     <div class="q">더 재미있었던 게임은?</div>${choice("fun", two)}
-    <div class="q">더 긴장됐던 게임은?</div>${choice("tense", two)}
-    <div class="q">한 판 더 한다면 하고 싶은 게임은?</div>${choice("again", two)}
-    <div class="q">블록이 플레이어의 상황에 맞춰 <u>일부러 조절된</u> 것 같은 게임은? (잘 모르겠으면 짐작으로 골라 주세요)</div>${choice("rig", two)}
-    <div class="q">위 답에 얼마나 확신하나요?</div>${scale("rigConf", 5, "그냥 짐작", "확실함")}
-    <div class="q">조절됐다면, 어느 쪽이었을 것 같나요?</div>${choice("rigDir", [["help", "나를 도와줬다"], ["hinder", "나를 방해했다"], ["drama", "아슬아슬하게 만들었다"], ["none", "모르겠다"]])}
+    <div class="q">두 게임 중 하나는 블록이 플레이어의 상황에 맞춰 <u>일부러 조절</u>되었습니다. 어느 게임이었을까요?</div>
+    ${choice("rig", [["1s", "게임 1 (확실)"], ["1g", "게임 1 (짐작)"], ["2g", "게임 2 (짐작)"], ["2s", "게임 2 (확실)"]])}
     <div class="q">두 게임에서 다르게 느낀 점이 있으면 적어 주세요 (선택)</div><textarea id="free" maxlength="1000"></textarea>
     <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
   const go = document.getElementById("go");
-  bindAnswers(S.compare, ["fun", "tense", "again", "rig", "rigConf", "rigDir"], go); await waitClick(go);
+  bindAnswers(S.compare, ["fun", "rig"], go); await waitClick(go);
   S.compare.free = document.getElementById("free").value.trim();
 }
 
@@ -316,13 +315,10 @@ async function demo() {
   mark("demo");
   show(`<div class="card"><h1>마지막 질문</h1>
     <div class="q">연령대</div>${choice("age", [["19-24", "19–24세"], ["25-29", "25–29세"], ["30-39", "30대"], ["40-49", "40대"], ["50+", "50세 이상"]])}
-    <div class="q">성별 (선택)</div>${choice("gender", [["f", "여성"], ["m", "남성"], ["na", "응답 안 함"]])}
     <div class="q">이런 블록 퍼즐 게임을 해 본 경험</div>${choice("exp", [["0", "거의 없음"], ["1", "예전에 해 봄"], ["2", "가끔 함"], ["3", "자주 함"]])}
-    <div class="q">평소 게임(장르 무관)을 하는 시간</div>${choice("play", [["0", "거의 안 함"], ["1", "주 1시간 미만"], ["2", "주 1–5시간"], ["3", "주 5시간 이상"]])}
-    <div class="q">오늘 사용한 입력 장치</div>${choice("device", [["kb", "키보드"], ["touch", "터치 화면"], ["other", "기타"]])}
     <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
   const go = document.getElementById("go");
-  bindAnswers(S.demo, ["age", "exp", "play", "device"], go); await waitClick(go);
+  bindAnswers(S.demo, ["age", "exp"], go); await waitClick(go);
 }
 
 async function bonusOffer() {
@@ -389,7 +385,7 @@ async function finish() {
   window.__STACKLAB = S;
 }
 const summary = () => ({ pid: S.pid, directed, order: ORDER, goal: S.goal, games: S.games.map(g => ({ label: g.label, cond: g.cond, ...g.result, probes: g.probes.length, decisions: g.decisions.length })),
-  post: S.post.map(p => [p.fun, p.tense, p.fair]), compare: [S.compare.fun, S.compare.rig, S.compare.rigConf], demo: S.demo, bonus: S.bonus, bytes: JSON.stringify(S).length });
+  post: S.post.map(p => [p.fun, p.tense, p.fair]), compare: [S.compare.fun, S.compare.rig], demo: S.demo, bonus: S.bonus, bytes: JSON.stringify(S).length });
 
 // ---------------- main ----------------
 async function main() {

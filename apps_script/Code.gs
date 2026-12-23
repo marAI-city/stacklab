@@ -51,14 +51,12 @@ function summarize(d) {
     Object.assign(r, {
       [p + "cond"]: x.cond, [p + "lines"]: res.lines, [p + "success"]: res.success, [p + "topout"]: res.topout,
       [p + "sec"]: res.sec, [p + "pieces"]: res.pieces, [p + "kl"]: res.klTotal,
-      [p + "fun"]: q.fun, [p + "tense"]: q.tense, [p + "frus"]: q.frus, [p + "control"]: q.control,
-      [p + "luck"]: q.luck, [p + "fair"]: q.fair, [p + "again"]: q.again,
-      [p + "probe_tension"]: (x.probes || []).map(z => z.tension).join("|"), [p + "probe_luck"]: (x.probes || []).map(z => z.luck).join("|"),
+      [p + "fun"]: q.fun, [p + "tense"]: q.tense, [p + "fair"]: q.fair,
+      [p + "probe_tension"]: (x.probes || []).map(z => z.tension).join("|"),
     });
   });
   Object.assign(r, {
-    c_fun: c.fun, c_tense: c.tense, c_again: c.again, c_rig: c.rig, c_rigConf: c.rigConf, c_rigDir: c.rigDir, c_free: c.free,
-    age: dm.age, gender: dm.gender, exp: dm.exp, play: dm.play, device: dm.device,
+    c_fun: c.fun, c_rig: c.rig, c_free: c.free, age: dm.age, exp: dm.exp, phase: d.phase,
     bonus: d.bonus && d.bonus.accepted, bonus_cond: d.bonus && d.bonus.cond,
     bonus_sec: (g.find(x => x.label === "추가 게임") || { result: {} }).result.sec,
     coarse: d.env && d.env.coarse, vw: d.env && d.env.vw, vh: d.env && d.env.vh,

@@ -161,12 +161,12 @@ function drawBoard(g, cv, s) {
   }
   const t = g.gt();
   g.popups = g.popups.filter(p => t - p.t < 1100);
-  for (const p of g.popups) {
-    const a = 1 - (t - p.t) / 1100;
+  g.popups.forEach((p, i) => {
+    const a = 1 - (t - p.t) / 1100, dy = (g.popups.length - 1 - i) * s * 1.1;
     ctx.globalAlpha = Math.max(0, a); ctx.fillStyle = "#fff"; ctx.textAlign = "center";
     ctx.font = `700 ${Math.round(s * (p.big ? 1.1 : 0.8))}px system-ui, sans-serif`;
-    ctx.fillText(p.text, cv.width / 2, cv.height * (p.big ? 0.42 : 0.3) - (1 - a) * s); ctx.globalAlpha = 1;
-  }
+    ctx.fillText(p.text, cv.width / 2, cv.height * (p.big ? 0.42 : 0.3) - (1 - a) * s - dy); ctx.globalAlpha = 1;
+  });
 }
 function drawNext(cv, k) {
   const ctx = cv.getContext("2d"), s = 18; ctx.clearRect(0, 0, cv.width, cv.height);

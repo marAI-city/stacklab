@@ -1,0 +1,421 @@
+// Stack Lab study flow: consent -> how-to -> practice -> game 1 -> questions -> game 2 -> questions -> comparison
+// -> background -> optional bonus game -> upload -> debrief. URL flags: ?debug (HUD), ?bot (auto-play + auto-answer),
+// ?fast (short games), ?cond=kl_mid&order=fair-first (fix the assignment), ?endpoint=URL (override CONFIG.ENDPOINT).
+import * as C from "./core.js";
+import { Game } from "./game.js";
+import { CONFIG } from "./config.js";
+
+const URLQ = new URLSearchParams(location.search);
+const DEBUG = URLQ.has("debug"), BOT = URLQ.has("bot"), FAST = URLQ.has("fast");
+const DUR = k => (FAST ? { PRACTICE: 6, GAME: 14, BONUS: 6 }[k] : CONFIG[k]);
+const ENDPOINT = URLQ.get("endpoint") || CONFIG.ENDPOINT;
+const app = document.getElementById("app");
+const ALPH = "abcdefghjkmnpqrstuvwxyz23456789";
+const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => ALPH[b % ALPH.length]).join("");
+const seed32 = () => crypto.getRandomValues(new Uint32Array(1))[0];
+const now = () => Math.round(performance.now());
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------------- assignment ----------------
+const directed = C.CONDITIONS[URLQ.get("cond")] && URLQ.get("cond") !== "fair" ? URLQ.get("cond")
+  : CONFIG.DIRECTED[Math.floor(Math.random() * CONFIG.DIRECTED.length)];
+const fairFirst = URLQ.has("order") ? URLQ.get("order") === "fair-first" : Math.random() < 0.5;
+const ORDER = fairFirst ? ["fair", directed] : [directed, "fair"];
+const pid = rid(10);
+const S = {
+  v: CONFIG.VERSION, pid, code: pid.slice(0, 6).toUpperCase(), started: new Date().toISOString(),
+  directed, order: ORDER, test: DEBUG || BOT || FAST,
+  env: { ua: navigator.userAgent, lang: navigator.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    sw: screen.width, sh: screen.height, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
+    coarse: matchMedia("(pointer: coarse)").matches, touch: "ontouchstart" in window },
+  screens: [], consent: null, games: [], post: [], compare: {}, demo: {}, bonus: { offered: true, accepted: null },
+};
+const mark = name => S.screens.push([name, now()]);
+const pm = new C.PlayerModel(1.0, 1.6);                     // player model carried across games (skill estimate)
+
+// ---------------- small UI helpers ----------------
+const show = html => { app.innerHTML = html; window.scrollTo(0, 0); };
+const scale = (id, n, left, right) =>
+  `<div class="scale" data-id="${id}">${Array.from({ length: n }, (_, i) => `<button type="button" data-v="${i + 1}">${i + 1}</button>`).join("")}</div>
+   <div class="ends"><span>${left}</span><span>${right}</span></div>`;
+const choice = (id, opts) => `<div class="choice" data-id="${id}">${opts.map(([v, l]) => `<button type="button" data-v="${v}">${l}</button>`).join("")}</div>`;
+function bindAnswers(store, required, btn) {
+  const t0 = now();
+  const check = () => { btn.disabled = !required.every(k => store[k] !== undefined); };
+  app.querySelectorAll(".scale, .choice").forEach(el => el.addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    el.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    const v = b.dataset.v; store[el.dataset.id] = isNaN(+v) ? v : +v;
+    store[el.dataset.id + "_ms"] = now() - t0; check();
+  }));
+  check();
+  if (BOT) setTimeout(() => {
+    app.querySelectorAll(".scale, .choice").forEach(el => { const bs = el.querySelectorAll("button"); bs[Math.floor(Math.random() * bs.length)].click(); });
+    setTimeout(() => btn.click(), 80);
+  }, 150);
+}
+const waitClick = el => new Promise(r => el.addEventListener("click", r, { once: true }));
+const gameName = i => `게임 ${i + 1}`;
+
+// ---------------- screens ----------------
+async function consent() {
+  mark("consent");
+  show(`<div class="card">
+  <h1>${CONFIG.STUDY_TITLE}</h1>
+  <p class="muted">총 소요 시간 약 7분 (게임 플레이 약 4분) · 키보드가 있는 PC를 권장합니다 (휴대폰도 참여 가능)</p>
+  <div class="box">
+    <h3>1. 연구 목적</h3>
+    <p>블록 퍼즐 게임에서 블록이 나오는 방식이 플레이 경험(재미, 긴장, 공정하다는 느낌)에 어떤 영향을 주는지 알아보는 연구입니다.</p>
+    <h3>2. 참여 절차</h3>
+    <ul><li>조작 연습 30초 → 게임 90초 × 2판 → 각 게임 뒤 짧은 질문 → 두 게임 비교 질문 → 배경 질문 (연령대, 게임 경험)</li>
+    <li>게임 중에 두 번 정도 잠시 멈추고 지금의 느낌을 묻습니다 (몇 초).</li>
+    <li>마지막에 원하시면 60초 한 판을 더 할 수 있습니다 (선택).</li></ul>
+    <h3>3. 수집하는 정보</h3>
+    <p>게임 조작 기록(키 입력과 블록 배치 시각), 질문 응답, 연령대·성별(선택)·게임 경험, 브라우저 종류와 화면 크기.
+    <b>이름, 연락처, IP 주소 등 개인을 알아볼 수 있는 정보는 수집하지 않습니다.</b> 자료는 무작위 참여 코드로만 구분됩니다.</p>
+    <h3>4. 위험과 불편, 이익</h3>
+    <p>일반적인 게임을 하는 정도의 부담 외에 예상되는 위험은 없습니다. 깜빡이는 화면에 발작을 일으킨 적이 있는 분은 참여하지 마십시오. 눈이 피로하거나 불편하면 언제든 멈추셔도 됩니다. 참여로 얻는 직접적인 이익은 없으며, 결과는 더 나은 게임 설계 연구에 쓰입니다.</p>
+    <h3>5. 자발적 참여와 중단</h3>
+    <p>참여는 자유이며 언제든 창을 닫아 그만두실 수 있고 불이익은 없습니다. 마지막 '제출' 전에 그만두시면 아무 자료도 저장되지 않습니다.
+    제출 뒤에도 화면에 나오는 참여 코드를 연구자에게 알려 주시면 해당 자료를 삭제해 드립니다.</p>
+    <h3>6. 자료의 보관</h3>
+    <p>익명 자료는 연구 목적으로만 쓰이며, 연구 종료 후 3년간 보관한 뒤 파기합니다. 익명 자료는 연구 결과 검증을 위해 공개 자료로 공유될 수 있습니다.</p>
+    <h3>7. 설명드리지 않은 부분</h3>
+    <p>연구의 세부 가설은 응답에 영향을 줄 수 있어 참여가 끝난 뒤 화면에서 설명드립니다.</p>
+    <h3>8. 문의</h3>
+    <p>연구책임자: ${CONFIG.PI} (${CONFIG.AFFIL}), ${CONFIG.CONTACT}<br>연구 참여자 권리 문의: ${CONFIG.IRB_CONTACT}<br>IRB 번호: ${CONFIG.IRB_NO}</p>
+  </div>
+  <div class="q">만 19세 이상이십니까?</div>
+  ${choice("adult", [["yes", "예"], ["no", "아니오"]])}
+  <label class="chk"><input type="checkbox" id="agree"> <span>위 설명을 읽고 이해했으며, 자발적으로 연구 참여에 동의합니다.</span></label>
+  <div class="row"><button class="btn" id="go" disabled>동의하고 시작</button></div></div>`);
+  const st = {}, go = document.getElementById("go"), ag = document.getElementById("agree");
+  const upd = () => { go.disabled = !(st.adult && ag.checked); };
+  app.querySelector(".choice").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+    app.querySelectorAll(".choice button").forEach(x => x.classList.toggle("on", x === b)); st.adult = b.dataset.v; upd(); });
+  ag.addEventListener("change", upd);
+  if (BOT) setTimeout(() => { app.querySelector('.choice button[data-v="yes"]').click(); ag.click(); go.click(); }, 100);
+  await waitClick(go);
+  if (st.adult !== "yes") {
+    show(`<div class="card"><h1>참여해 주셔서 감사합니다</h1><p>이 연구는 만 19세 이상만 참여할 수 있습니다. 아무 자료도 저장되지 않았습니다. 창을 닫으셔도 됩니다.</p></div>`);
+    throw new Error("not adult");
+  }
+  S.consent = { at: new Date().toISOString() };
+}
+
+async function howto() {
+  mark("howto");
+  show(`<div class="card"><h1>조작 방법</h1>
+  <p>위에서 떨어지는 블록을 움직이고 돌려서 <b>가로 한 줄을 빈틈없이 채우면</b> 그 줄이 지워집니다. 블록이 <b>맨 위까지 쌓이면</b> 그 게임은 끝납니다.</p>
+  <table class="keys">
+   <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>왼쪽·오른쪽 이동 (누르고 있으면 계속 이동)</td></tr>
+   <tr><td><kbd>↑</kbd> 또는 <kbd>X</kbd></td><td>시계 방향 회전</td></tr>
+   <tr><td><kbd>Z</kbd></td><td>반시계 방향 회전</td></tr>
+   <tr><td><kbd>↓</kbd></td><td>빨리 내리기 (누르고 있는 동안)</td></tr>
+   <tr><td><kbd>Space</kbd></td><td>바로 떨어뜨리기</td></tr>
+  </table>
+  <p class="muted">휴대폰·태블릿에서는 화면 아래 버튼(◀ ▶ ⟳ ▼ ⤓)을 씁니다. 오른쪽 위에는 다음에 나올 블록이 보입니다.</p>
+  <p>먼저 <b>30초 동안 연습</b>해 보세요. 연습 결과로 본 게임의 목표가 정해집니다.</p>
+  <div class="row"><button class="btn" id="go">연습 시작</button></div></div>`);
+  const go = document.getElementById("go"); if (BOT) setTimeout(() => go.click(), 100); await waitClick(go);
+}
+
+async function goalIntro(goal, idx) {
+  mark("intro" + idx);
+  show(`<div class="card"><h1>${gameName(idx)} / 2</h1>
+  <ul><li><b>90초</b> 동안 <b>${goal}줄</b>을 지우는 것이 목표입니다. 목표를 달성해도 시간이 끝날 때까지 계속 하세요.</li>
+  <li>블록이 맨 위까지 쌓이면 그 게임은 바로 끝납니다.</li>
+  <li>두 게임은 <b>블록이 나오는 방식이 다를 수 있습니다.</b> 편하게, 평소처럼 해 주세요.</li>
+  <li>게임 중 두 번 잠시 멈추고 지금의 느낌을 묻습니다. 숫자 키(1–5)나 버튼으로 답하면 바로 이어집니다.</li></ul>
+  <div class="row"><button class="btn" id="go">${gameName(idx)} 시작</button></div></div>`);
+  const go = document.getElementById("go"); if (BOT) setTimeout(() => go.click(), 100); await waitClick(go);
+}
+
+// ---------------- the game screen ----------------
+const COLORS = ["#ef8354", "#2a9d8f", "#e9c46a", "#6d6abf", "#e56b9a", "#4ea8de", "#a7c957"];
+function cellPx() {
+  const coarse = matchMedia("(pointer: coarse)").matches, narrow = innerWidth < 560;
+  const maxH = innerHeight - (narrow ? 120 : 60) - (coarse ? 80 : 0);
+  const maxW = narrow ? innerWidth - 20 : Math.min(420, innerWidth - 230);
+  return Math.max(12, Math.min(36, Math.floor(Math.min(maxH / C.H, maxW / C.W))));
+}
+function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function cell(ctx, x, y, s, col, mode) {
+  const p = Math.max(1, Math.round(s * 0.06));
+  rrect(ctx, x * s + p, y * s + p, s - 2 * p, s - 2 * p, s * 0.2);
+  if (mode === "ghost") { ctx.strokeStyle = col; ctx.globalAlpha = 0.55; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; return; }
+  ctx.fillStyle = col; ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.16)"; rrect(ctx, x * s + p, y * s + p, s - 2 * p, (s - 2 * p) * 0.38, s * 0.2); ctx.fill();
+}
+function drawBoard(g, cv, s) {
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#1f2433"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = "#2b3246"; ctx.lineWidth = 1;
+  for (let x = 1; x < C.W; x++) { ctx.beginPath(); ctx.moveTo(x * s + .5, 0); ctx.lineTo(x * s + .5, C.H * s); ctx.stroke(); }
+  for (let y = 1; y < C.H; y++) { ctx.beginPath(); ctx.moveTo(0, y * s + .5); ctx.lineTo(C.W * s, y * s + .5); ctx.stroke(); }
+  for (let y = C.HID; y < C.ROWS; y++) for (let x = 0; x < C.W; x++) { const v = g.board[y * C.W + x]; if (v) cell(ctx, x, y - C.HID, s, COLORS[v - 1]); }
+  if (g.cur && !g.over) {
+    const c = g.cur, cells = C.ROT[c.k][c.r], gy = g.ghostY();
+    if (gy !== c.y) for (const [cx, cy] of cells) if (gy + cy >= C.HID) cell(ctx, c.x + cx, gy + cy - C.HID, s, COLORS[c.k], "ghost");
+    for (const [cx, cy] of cells) if (c.y + cy >= C.HID) cell(ctx, c.x + cx, c.y + cy - C.HID, s, COLORS[c.k]);
+  }
+  const t = g.gt();
+  g.popups = g.popups.filter(p => t - p.t < 1100);
+  for (const p of g.popups) {
+    const a = 1 - (t - p.t) / 1100;
+    ctx.globalAlpha = Math.max(0, a); ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+    ctx.font = `700 ${Math.round(s * (p.big ? 1.1 : 0.8))}px system-ui, sans-serif`;
+    ctx.fillText(p.text, cv.width / 2, cv.height * (p.big ? 0.42 : 0.3) - (1 - a) * s); ctx.globalAlpha = 1;
+  }
+}
+function drawNext(cv, k) {
+  const ctx = cv.getContext("2d"), s = 18; ctx.clearRect(0, 0, cv.width, cv.height);
+  if (k === null || k === undefined) return;
+  const cells = C.ROT[k][0]; const xs = cells.map(c => c[0]), ys = cells.map(c => c[1]);
+  const w = Math.max(...xs) - Math.min(...xs) + 1, h = Math.max(...ys) - Math.min(...ys) + 1;
+  ctx.save(); ctx.translate((cv.width - w * s) / 2 - Math.min(...xs) * s, (cv.height - h * s) / 2 - Math.min(...ys) * s);
+  for (const [x, y] of cells) cell(ctx, x, y, s, COLORS[k]); ctx.restore();
+}
+
+/** play one game; resolves with the Game object when it has ended */
+function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
+  return new Promise(resolve => {
+    const s = cellPx();
+    show(`<div class="stage">
+      <div><div class="boardwrap"><canvas id="board" width="${C.W * s}" height="${C.H * s}"></canvas><div id="ov"></div></div>
+        <div class="touch" id="touch"><button data-a="L">◀</button><button data-a="R">▶</button><button data-a="CW">⟳</button><button data-a="SD">▼</button><button data-a="HD">⤓</button></div></div>
+      <div class="side">
+        <div class="panel"><div class="t">${label}</div><div class="v" id="tleft">${dur}초</div><div class="bar time"><i id="tbar"></i></div></div>
+        <div class="panel"><div class="t">${practice ? "지운 줄" : "목표"}</div><div class="v" id="lines">0${practice ? "" : " / " + goal}</div>${practice ? "" : '<div class="bar"><i id="lbar"></i></div>'}</div>
+        <div class="panel"><div class="t">다음 블록</div><canvas id="next" width="90" height="54"></canvas></div>
+        ${quit ? '<button class="btn ghost" id="quit">그만하기</button>' : ""}
+      </div></div>${DEBUG ? '<div id="dbg"></div>' : ""}`);
+    const cv = document.getElementById("board"), nx = document.getElementById("next"), ov = document.getElementById("ov");
+    const elT = document.getElementById("tleft"), elTb = document.getElementById("tbar"), elL = document.getElementById("lines"), elLb = document.getElementById("lbar");
+    const dbg = document.getElementById("dbg");
+    const g = new Game({ cond, duration: dur, goal, seed: seed32(), r0, pm, label });
+    // probe times: first in [18, 40] s, second >= 22 s later and >= 12 s before the end
+    const probeT = [];
+    if (nProbes > 0) {
+      const a = Math.min(dur * 0.2 + Math.random() * dur * 0.25, dur - 30); probeT.push(a);
+      if (nProbes > 1) probeT.push(a + 22 + Math.random() * Math.max(0, dur - 12 - a - 22));
+    }
+    let overlay = null, held = null, lastBot = 0, raf = 0, ended = false;
+    const setOv = html => { ov.innerHTML = html ? `<div class="overlay">${html}</div>` : ""; overlay = html ? ov.firstChild : null; };
+
+    // ---- probes ----
+    async function probe() {
+      g.pause("probe"); held = null; g.setSoft(false);
+      const rec = { t: Math.round(g.gt()), sec: +g.elapsed().toFixed(2), p: +g.beliefNow().toFixed(4), maxH: C.features(g.board).maxH, lines: g.lines };
+      const ask = (q, left, right) => new Promise(res => {
+        const t0 = now();
+        setOv(`<div class="in"><div class="muted">잠깐! 지금 이 순간</div><div class="q">${q}</div>${scale("p", 5, left, right)}<div class="muted" style="margin-top:8px">숫자 키 1–5 또는 버튼</div></div>`);
+        const done = v => { window.removeEventListener("keydown", kh, true); res([v, now() - t0]); };
+        const kh = e => { if (/^[1-5]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); done(+e.key); } else { e.preventDefault(); e.stopPropagation(); } };
+        window.addEventListener("keydown", kh, true);
+        overlay.querySelector(".scale").addEventListener("click", e => { const b = e.target.closest("button"); if (b) done(+b.dataset.v); });
+        if (BOT) setTimeout(() => done(1 + Math.floor(Math.random() * 5)), 120);
+      });
+      [rec.tension, rec.tensionMs] = await ask("얼마나 긴장되나요?", "1 전혀", "5 매우");
+      [rec.luck, rec.luckMs] = await ask("지금 블록 운은 어떤가요?", "1 매우 나쁨", "5 매우 좋음");
+      g.probes.push(rec); setOv(""); g.resume();
+    }
+    // ---- blur pause ----
+    const onBlur = () => {
+      if (g.over || g.paused || overlay) return;
+      g.pause("blur"); g.blur.push(Math.round(g.gt())); held = null; g.setSoft(false);
+      setOv(`<div class="in"><div class="q">일시 정지</div><p class="muted">클릭하거나 아무 키나 누르면 이어집니다.</p></div>`);
+      const go = e => { if (e) e.preventDefault(); window.removeEventListener("keydown", go, true); ov.removeEventListener("pointerdown", go); setOv(""); g.resume(); };
+      setTimeout(() => { window.addEventListener("keydown", go, true); ov.addEventListener("pointerdown", go); }, 200);
+    };
+    const onVis = () => { if (document.hidden) onBlur(); };
+    window.addEventListener("blur", onBlur); document.addEventListener("visibilitychange", onVis);
+
+    // ---- input ----
+    const act = (a, down) => {
+      if (g.over || g.paused || !g.cur) { if (!down && a === "SD") g.setSoft(false); return; }
+      if (a === "L" || a === "R") { if (down) { const d = a === "L" ? -1 : 1; g.move(d); held = { d, t0: performance.now(), last: performance.now() }; } else if (held && held.d === (a === "L" ? -1 : 1)) held = null; }
+      else if (a === "SD") g.setSoft(down);
+      else if (down && a === "CW") g.rotate(1);
+      else if (down && a === "CCW") g.rotate(-1);
+      else if (down && a === "HD") g.hardDrop();
+    };
+    const KEYMAP = { ArrowLeft: "L", ArrowRight: "R", ArrowDown: "SD", ArrowUp: "CW", x: "CW", X: "CW", z: "CCW", Z: "CCW", " ": "HD", Spacebar: "HD" };
+    const kd = e => { const a = KEYMAP[e.key]; if (!a) return; e.preventDefault(); if (e.repeat && a !== "SD") return; act(a, true); };
+    const ku = e => { const a = KEYMAP[e.key]; if (!a) return; e.preventDefault(); act(a, false); };
+    window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
+    document.querySelectorAll("#touch button").forEach(b => {
+      const a = b.dataset.a;
+      b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); act(a, true); });
+      ["pointerup", "pointercancel", "pointerleave"].forEach(t => b.addEventListener(t, () => act(a, false)));
+    });
+    const qb = document.getElementById("quit"); if (qb) qb.addEventListener("click", () => { if (!g.over) g.finish("quit"); });
+
+    // ---- loop ----
+    const frame = () => {
+      const t = performance.now();
+      if (held && !g.paused && !g.over) { if (t - held.t0 > 170 && t - held.last > 50) { g.move(held.d); held.last = t; } }
+      if (BOT && g.cur && !g.paused && !g.over && t - lastBot > 280) {
+        lastBot = t; const pls = C.placements(g.board, g.cur.k);
+        if (pls.length) { const bp = new C.PlayerModel(2.5); const q = pls[bp.pick(pls, Math.random())]; if (g.touch()) { g.cur.r = q.r; g.cur.x = q.x; g.cur.y = 0; g.hardDrop(); } }
+      }
+      g.update();
+      if (!g.over && !g.paused && probeT.length && g.elapsed() >= probeT[0] && g.cur) { probeT.shift(); probe(); }
+      drawBoard(g, cv, s); drawNext(nx, g.over ? null : g.next);
+      const tl = g.tLeft(); elT.textContent = `${Math.ceil(tl)}초`; elTb.style.width = `${(100 * tl) / dur}%`;
+      elL.textContent = practice ? `${g.lines}` : `${g.lines} / ${goal}`; if (elLb) elLb.style.width = `${Math.min(100, (100 * g.lines) / goal)}%`;
+      if (dbg) { const d = g.decisions[g.decisions.length - 1] || {}; dbg.textContent = `cond ${cond}  B ${C.CONDITIONS[cond].B}\nspent ${d.spent}  kl ${d.kl}  eta ${d.eta}\np ${g.beliefNow().toFixed(3)}  beta ${pm.beta.toFixed(2)}  spp ${pm.spp.toFixed(2)}\npi ${(d.pi || []).map(x => x.toFixed(2)).join(" ")}`; }
+      if (g.over && !ended) {
+        ended = true; held = null;
+        const r = g.result, msg = r.why === "topout" ? "블록이 맨 위까지 쌓였습니다" : r.why === "quit" ? "그만하기" : "시간 종료";
+        setOv(`<div class="in"><div class="q">${msg}</div><p>${practice ? `지운 줄: <b>${r.lines}</b>` : `지운 줄: <b>${r.lines}</b> / 목표 ${goal}` + (r.success ? " · 목표 달성!" : "")}</p></div>`);
+        window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
+        window.removeEventListener("blur", onBlur); document.removeEventListener("visibilitychange", onVis);
+        setTimeout(() => { cancelAnimationFrame(raf); resolve(g); }, BOT ? 300 : 2200);
+        return;
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    // countdown, then start
+    (async () => {
+      for (const n of ["3", "2", "1"]) { setOv(`<div class="in"><div class="q" style="font-size:2rem">${n}</div></div>`); await sleep(BOT ? 60 : 650); }
+      setOv(""); g.start(); raf = requestAnimationFrame(frame);
+    })();
+  });
+}
+
+async function postGame(idx) {
+  mark("post" + idx);
+  const items = [["fun", "이번 게임은 재미있었다"], ["tense", "긴장되고 손에 땀을 쥐었다"], ["frus", "답답하거나 짜증이 났다"],
+    ["control", "결과는 내 실력대로 나왔다"], ["luck", "블록 운이 좋았다"], ["fair", "블록이 공정하게(무작위로) 나왔다"], ["again", "이 게임을 한 번 더 하고 싶다"]];
+  show(`<div class="card"><h1>${gameName(idx)}에 대한 질문</h1><p class="muted">1 = 전혀 아니다, 7 = 매우 그렇다</p>
+    ${items.map(([id, q]) => `<div class="q">${q}</div>${scale(id, 7, "전혀 아니다", "매우 그렇다")}`).join("")}
+    <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
+  const st = { game: idx }, go = document.getElementById("go");
+  bindAnswers(st, items.map(i => i[0]), go); await waitClick(go); S.post.push(st);
+}
+
+async function compare() {
+  mark("compare");
+  const two = [["1", "게임 1"], ["2", "게임 2"]];
+  show(`<div class="card"><h1>두 게임 비교</h1>
+    <div class="q">더 재미있었던 게임은?</div>${choice("fun", two)}
+    <div class="q">더 긴장됐던 게임은?</div>${choice("tense", two)}
+    <div class="q">한 판 더 한다면 하고 싶은 게임은?</div>${choice("again", two)}
+    <div class="q">블록이 플레이어의 상황에 맞춰 <u>일부러 조절된</u> 것 같은 게임은? (잘 모르겠으면 짐작으로 골라 주세요)</div>${choice("rig", two)}
+    <div class="q">위 답에 얼마나 확신하나요?</div>${scale("rigConf", 5, "그냥 짐작", "확실함")}
+    <div class="q">조절됐다면, 어느 쪽이었을 것 같나요?</div>${choice("rigDir", [["help", "나를 도와줬다"], ["hinder", "나를 방해했다"], ["drama", "아슬아슬하게 만들었다"], ["none", "모르겠다"]])}
+    <div class="q">두 게임에서 다르게 느낀 점이 있으면 적어 주세요 (선택)</div><textarea id="free" maxlength="1000"></textarea>
+    <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
+  const go = document.getElementById("go");
+  bindAnswers(S.compare, ["fun", "tense", "again", "rig", "rigConf", "rigDir"], go); await waitClick(go);
+  S.compare.free = document.getElementById("free").value.trim();
+}
+
+async function demo() {
+  mark("demo");
+  show(`<div class="card"><h1>마지막 질문</h1>
+    <div class="q">연령대</div>${choice("age", [["19-24", "19–24세"], ["25-29", "25–29세"], ["30-39", "30대"], ["40-49", "40대"], ["50+", "50세 이상"]])}
+    <div class="q">성별 (선택)</div>${choice("gender", [["f", "여성"], ["m", "남성"], ["na", "응답 안 함"]])}
+    <div class="q">이런 블록 퍼즐 게임을 해 본 경험</div>${choice("exp", [["0", "거의 없음"], ["1", "예전에 해 봄"], ["2", "가끔 함"], ["3", "자주 함"]])}
+    <div class="q">평소 게임(장르 무관)을 하는 시간</div>${choice("play", [["0", "거의 안 함"], ["1", "주 1시간 미만"], ["2", "주 1–5시간"], ["3", "주 5시간 이상"]])}
+    <div class="q">오늘 사용한 입력 장치</div>${choice("device", [["kb", "키보드"], ["touch", "터치 화면"], ["other", "기타"]])}
+    <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
+  const go = document.getElementById("go");
+  bindAnswers(S.demo, ["age", "exp", "play", "device"], go); await waitClick(go);
+}
+
+async function bonusOffer() {
+  mark("bonus");
+  show(`<div class="card"><h1>한 판 더? (선택)</h1>
+    <p>원하시면 <b>60초</b> 한 판을 더 할 수 있습니다. 하지 않으셔도 전혀 상관없고, 도중에 <b>그만하기</b> 버튼으로 언제든 끝낼 수 있습니다.</p>
+    <div class="row"><button class="btn" id="yes">한 판 더 하기</button><button class="btn ghost" id="no">여기서 마치기</button></div></div>`);
+  const t0 = now();
+  const yes = document.getElementById("yes"), no = document.getElementById("no");
+  if (BOT) setTimeout(() => (Math.random() < 0.5 ? yes : no).click(), 100);
+  const ok = await new Promise(r => { yes.onclick = () => r(true); no.onclick = () => r(false); });
+  S.bonus.accepted = ok; S.bonus.decideMs = now() - t0;
+  return ok;
+}
+
+// ---------------- upload ----------------
+async function upload() {
+  const body = JSON.stringify(S);
+  try { localStorage.setItem("stacklab_pending_" + S.pid, body); } catch (e) { /* storage full or disabled */ }
+  if (!ENDPOINT) return { ok: false, why: "no-endpoint" };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) { localStorage.removeItem("stacklab_pending_" + S.pid); return { ok: true }; }
+    } catch (e) {
+      try { await fetch(ENDPOINT, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body });
+        localStorage.removeItem("stacklab_pending_" + S.pid); return { ok: true, opaque: true }; } catch (e2) { /* retry */ }
+    }
+    await sleep(1500);
+  }
+  return { ok: false, why: "network" };
+}
+async function retryPending() {                              // resend data left by an earlier failed upload on this browser
+  if (!ENDPOINT) return;
+  for (const k of Object.keys(localStorage).filter(k => k.startsWith("stacklab_pending_"))) {
+    try { const r = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: localStorage.getItem(k) });
+      const j = await r.json().catch(() => ({})); if (r.ok && j.ok) localStorage.removeItem(k); } catch (e) { /* keep */ }
+  }
+}
+
+async function finish() {
+  mark("submit");
+  S.finished = new Date().toISOString();
+  show(`<div class="card"><h1>제출 중…</h1><p class="muted">잠시만 기다려 주세요.</p></div>`);
+  const res = await upload(); S.upload = res;
+  const dirIdx = ORDER.indexOf(directed);
+  const dl = `<button class="btn ghost" id="dl">응답 파일 저장</button>`;
+  show(`<div class="card"><h1>참여해 주셔서 감사합니다!</h1>
+    ${res.ok ? "<p>응답이 안전하게 제출되었습니다.</p>" : `<p style="color:var(--warn)">응답을 서버로 보내지 못했습니다${res.why === "no-endpoint" ? " (시험 모드)" : ""}. 아래 버튼으로 파일을 저장해 실험 진행자에게 전달해 주세요.</p>`}
+    <p>참여 코드: <span class="code">${S.code}</span></p>
+    <p class="muted">자료 삭제를 원하시면 이 코드를 연구자에게 알려 주세요.</p>
+    <h2>연구에 대한 설명</h2>
+    <p>이 연구는 게임이 플레이어의 상황을 보고 <b>다음 블록을 고르는 확률을 살짝 조절</b>하는 'AI 감독'을 다룹니다. 두 게임 중 하나는 공정한 무작위로, 다른 하나는 AI 감독이 조절한 블록으로 진행되었습니다.
+    <b>${gameName(dirIdx)}</b>가 조절된 게임이었습니다. 조절의 정도는 참여자마다 다르게 무작위로 정해졌으며, 사람들이 이런 조절을 얼마나 알아차리는지, 그리고 재미와 긴장에 어떤 영향을 주는지 알아보려는 것입니다.</p>
+    <p>아직 참여하지 않은 분들의 응답에 영향을 주지 않도록, 연구 내용을 다른 분께 미리 알리지 말아 주세요.</p>
+    <div class="row">${res.ok && !S.test ? "" : dl}</div>
+    ${DEBUG || BOT ? `<pre id="out" style="white-space:pre-wrap;font-size:11px;max-height:300px;overflow:auto">${JSON.stringify({ summary: summary() }, null, 1)}</pre>` : ""}</div>`);
+  const b = document.getElementById("dl");
+  if (b) b.addEventListener("click", () => {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: "application/json" }));
+    a.download = `stacklab_${S.code}.json`; a.click();
+  });
+  window.__STACKLAB = S;
+}
+const summary = () => ({ pid: S.pid, directed, order: ORDER, goal: S.goal, games: S.games.map(g => ({ label: g.label, cond: g.cond, ...g.result, probes: g.probes.length, decisions: g.decisions.length })),
+  post: S.post.map(p => [p.fun, p.tense, p.fair]), compare: [S.compare.fun, S.compare.rig, S.compare.rigConf], demo: S.demo, bonus: S.bonus, bytes: JSON.stringify(S).length });
+
+// ---------------- main ----------------
+async function main() {
+  retryPending();
+  await consent();
+  await howto();
+  mark("practice");
+  const pr = await playGame({ label: "연습", cond: "fair", dur: DUR("PRACTICE"), goal: 99, r0: 0.08, nProbes: 0, practice: true });
+  S.games.push(pr.record());
+  const Lp = pr.result.lines;
+  const goal = Math.max(4, Math.min(30, 3 * Lp + 2)); S.goal = goal; S.practiceLines = Lp;
+  const r0 = (Lp + 0.5) / DUR("PRACTICE");
+  for (let i = 0; i < 2; i++) {
+    await goalIntro(goal, i);
+    mark("game" + i);
+    const g = await playGame({ label: gameName(i), cond: ORDER[i], dur: DUR("GAME"), goal, r0, nProbes: 2 });
+    S.games.push(g.record());
+    await postGame(i);
+  }
+  await compare();
+  await demo();
+  if (await bonusOffer()) {
+    const cond = Math.random() < 0.5 ? "fair" : directed; S.bonus.cond = cond; mark("bonusgame");
+    const g = await playGame({ label: "추가 게임", cond, dur: DUR("BONUS"), goal, r0, nProbes: 0, quit: true });
+    S.games.push(g.record());
+  }
+  await finish();
+}
+main().catch(e => { if (e.message !== "not adult") { console.error(e); app.insertAdjacentHTML("beforeend", `<p style="color:#b4361f">오류: ${e.message}</p>`); } });

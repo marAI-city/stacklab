@@ -1,0 +1,19 @@
+// ===== Fill these in before running the study =====
+export const CONFIG = {
+  // Google Apps Script web-app URL that stores the data (see apps_script/README.md). Empty = no upload (download button only).
+  ENDPOINT: "",
+  // Shown on the consent / debrief pages
+  STUDY_TITLE: "블록 퍼즐 게임 경험 연구",
+  PI: "Ahyun Lee (이아현), Assistant Professor",
+  AFFIL: "Department of Intelligence Media Engineering, Hanbat National University (국립한밭대학교 지능미디어공학과)",
+  CONTACT: "ahyun@hanbat.ac.kr",
+  IRB_CONTACT: "[소속 기관 IRB 연락처]",
+  IRB_NO: "[IRB 승인(면제) 번호]",
+  // durations in seconds (total play time = PRACTICE + 2 x GAME (+ optional BONUS) = 3.5 (4.5) min)
+  PRACTICE: 30,
+  GAME: 90,
+  BONUS: 60,
+  // director conditions randomised against the fair game (one per participant)
+  DIRECTED: ["kl_low", "kl_mid", "kl_high", "greedy"],
+  VERSION: "0.1.0",
+};

@@ -1,0 +1,20 @@
+# Work log
+
+### 2026-12-23 — project start (pivot from the fighting-game study, see 20261221_EC_PrefMPC/WORKLOG.md 39-41)
+1. Reason for the pivot: AI-vs-AI fighting-game clips are not legible to lay viewers (unknown characters/moves), so the
+   experience the controller tries to steer cannot be felt or measured; holistic "fun" utility also failed to beat
+   simple baselines in the engine. New stage: an original falling-block puzzle (instantly legible: stack height =
+   danger, line goal = progress) where the director controls the piece generator (chance node) under a KL budget.
+2. Built the web study (static site for GitHub Pages): `js/core.js` (rules, player model, belief observer, director),
+   `js/game.js` (real-time loop, telemetry), `js/app.js` (flow, rendering, keyboard + touch, probes, surveys, upload,
+   debrief), `js/config.js` (researcher info filled in English; endpoint/IRB number still empty).
+   Own design to avoid copying protected expression of a specific game: 9 x 18 field, own colours/cell style, own name.
+3. Data: one JSON per participant (consent time, assignment, per-piece log with board code, director decisions with Q,
+   pi, KL, eta, belief, player-model beta, key events, probes, blur pauses, questionnaires, demographics, bonus choice)
+   + summary row; receiver = Google Apps Script (`apps_script/Code.gs`), idempotent on retries, local-storage resend.
+4. Headless Chrome end-to-end test via CDP (`sim/browser_test.mjs`, `?bot&fast&debug`): full flow consent -> debrief in
+   46 s, 83 KB data. Director decision ~10 ms in the browser.
+5. IRB exemption package written as a doc (Claude Docs: "Stack Lab IRB 심의면제 신청 자료"): document list, exemption
+   basis (시행규칙 제13조 — article text still to be verified at law.go.kr), form answers, consent text, all measures,
+   recruitment notice, debrief, checklist.
+6. Director simulation with bot players (`sim/sim_director.mjs`, results `sim/sim_v0.txt`).

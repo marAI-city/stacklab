@@ -17,10 +17,34 @@ const now = () => Math.round(performance.now());
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------- assignment ----------------
-const directed = C.CONDITIONS[URLQ.get("cond")] && URLQ.get("cond") !== "fair" ? URLQ.get("cond")
-  : CONFIG.DIRECTED[Math.floor(Math.random() * CONFIG.DIRECTED.length)];
-const fairFirst = URLQ.has("order") ? URLQ.get("order") === "fair-first" : Math.random() < 0.5;
-const ORDER = fairFirst ? ["fair", directed] : [directed, "fair"];
+// 6 cells = directed condition x order; the receiver returns completed counts per cell, the least-filled cell is used
+let directed = CONFIG.DIRECTED[Math.floor(Math.random() * CONFIG.DIRECTED.length)];
+let ORDER = Math.random() < 0.5 ? ["fair", directed] : [directed, "fair"];
+async function assign() {
+  const qc = URLQ.get("cond"), forced = C.CONDITIONS[qc] && qc !== "fair";
+  if (forced || URLQ.has("order")) {
+    if (forced) directed = qc;
+    const ff = URLQ.has("order") ? URLQ.get("order") === "fair-first" : Math.random() < 0.5;
+    ORDER = ff ? ["fair", directed] : [directed, "fair"]; S.assign = { how: "url" };
+  } else {
+    let how = "random";
+    try {
+      if (!ENDPOINT) throw new Error("no endpoint");
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 3500);
+      const r = await fetch(`${ENDPOINT}?counts=1&phase=${encodeURIComponent(CONFIG.PHASE)}&v=${encodeURIComponent(CONFIG.VERSION)}`, { signal: ctl.signal });
+      clearTimeout(tm);
+      const j = await r.json();
+      if (j && j.counts) {
+        const cells = []; for (const d of CONFIG.DIRECTED) for (const ff of [true, false]) cells.push({ d, ff, n: j.counts[`${d}|${ff ? "fair-first" : "directed-first"}`] || 0 });
+        const m = Math.min(...cells.map(c => c.n)), pick = cells.filter(c => c.n === m);
+        const c = pick[Math.floor(Math.random() * pick.length)];
+        directed = c.d; ORDER = c.ff ? ["fair", directed] : [directed, "fair"]; how = "balanced";
+      }
+    } catch (e) { /* receiver unreachable or old version: keep the random assignment */ }
+    S.assign = { how };
+  }
+  S.directed = directed; S.order = ORDER;
+}
 const pid = rid(10);
 const S = {
   v: CONFIG.VERSION, phase: CONFIG.PHASE, pid, code: pid.slice(0, 6).toUpperCase(), started: new Date().toISOString(),
@@ -32,6 +56,8 @@ const S = {
 };
 const mark = name => S.screens.push([name, now()]);
 const pm = new C.PlayerModel(1.0, 1.6);                     // player model carried across games (skill estimate)
+
+const goalOf = lp => Math.max(4, Math.min(CONFIG.GOAL_CAP || 48, 2 * lp + 2));
 
 // ---------------- small UI helpers ----------------
 const show = html => { app.innerHTML = html; window.scrollTo(0, 0); };
@@ -62,13 +88,13 @@ async function consent() {
   mark("consent");
   show(`<div class="card">
   <h1>${CONFIG.STUDY_TITLE}</h1>
-  <p class="muted">총 소요 시간 약 7분 (게임 플레이 약 4분) · 키보드가 있는 PC를 권장합니다 (휴대폰도 참여 가능)</p>
+  <p class="muted">총 소요 시간 약 7분 (게임 플레이 약 4분) · <b>키보드가 있는 PC(노트북·데스크톱)에서만 참여할 수 있습니다</b></p>
   <div class="box">
     <h3>1. 연구 목적</h3>
     <p>블록 퍼즐 게임에서 블록이 나오는 방식이 플레이 경험(재미, 긴장, 공정하다는 느낌)에 어떤 영향을 주는지 알아보는 연구입니다.</p>
     <h3>2. 참여 절차</h3>
-    <ul><li>조작 연습 30초 → 게임 90초 × 2판 → 각 게임 뒤 짧은 질문 → 두 게임 비교 질문 → 배경 질문 (연령대, 게임 경험)</li>
-    <li>게임 중에 두 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다 (몇 초).</li>
+    <ul><li>조작 연습 45초 → 게임 90초 × 2판 → 각 게임 뒤 짧은 질문 → 두 게임 비교 질문 → 배경 질문 (연령대, 게임 경험)</li>
+    <li>게임마다 한 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다 (몇 초).</li>
     <li>마지막에 원하시면 60초 한 판을 더 할 수 있습니다 (선택).</li></ul>
     <h3>3. 수집하는 정보</h3>
     <p>게임 조작 기록(키 입력과 블록 배치 시각), 질문 응답, 연령대·게임 경험, 브라우저 종류와 화면 크기.
@@ -114,8 +140,8 @@ async function howto() {
    <tr><td><kbd>↓</kbd></td><td>빨리 내리기 (누르고 있는 동안)</td></tr>
    <tr><td><kbd>Space</kbd></td><td>바로 떨어뜨리기</td></tr>
   </table>
-  <p class="muted">휴대폰·태블릿에서는 화면 아래 버튼(◀ ▶ ⟳ ▼ ⤓)을 씁니다. 오른쪽 위에는 다음에 나올 블록이 보입니다.</p>
-  <p>먼저 <b>30초 동안 연습</b>해 보세요. 연습 결과로 본 게임의 목표가 정해집니다.</p>
+  <p class="muted">오른쪽 위에는 다음에 나올 블록이 보입니다. 게임 중에도 오른쪽에 조작 방법이 계속 표시됩니다.</p>
+  <p>먼저 <b>45초 동안 연습</b>해 보세요. 연습 결과로 본 게임의 목표가 정해집니다.</p>
   <div class="row"><button class="btn" id="go">연습 시작</button></div></div>`);
   const go = document.getElementById("go"); if (BOT) setTimeout(() => go.click(), 100); await waitClick(go);
 }
@@ -126,7 +152,7 @@ async function goalIntro(goal, idx) {
   <ul><li><b>90초</b> 동안 <b>${goal}줄</b>을 지우는 것이 목표입니다. 목표를 달성해도 시간이 끝날 때까지 계속 하세요.</li>
   <li>블록이 맨 위까지 쌓이면 그 게임은 바로 끝납니다.</li>
   <li>두 게임은 <b>블록이 나오는 방식이 다를 수 있습니다.</b> 편하게, 평소처럼 해 주세요.</li>
-  <li>게임 중 두 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다. 숫자 키(1–5)나 버튼으로 답하면 바로 이어집니다.</li></ul>
+  <li>게임 중 한 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다. 숫자 키(1–5)나 버튼으로 답하면 3초 뒤에 이어집니다.</li></ul>
   <div class="row"><button class="btn" id="go">${gameName(idx)} 시작</button></div></div>`);
   const go = document.getElementById("go"); if (BOT) setTimeout(() => go.click(), 100); await waitClick(go);
 }
@@ -198,12 +224,9 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
     const elT = document.getElementById("tleft"), elTb = document.getElementById("tbar"), elL = document.getElementById("lines"), elLb = document.getElementById("lbar");
     const dbg = document.getElementById("dbg");
     const g = new Game({ cond, duration: dur, goal, seed: seed32(), r0, pm, label });
-    // probe times: first in [18, 40] s, second >= 22 s later and >= 12 s before the end
+    // probe time: one random moment in [50, 70] s of a 90 s game (same fractions for other durations)
     const probeT = [];
-    if (nProbes > 0) {
-      const a = Math.max(dur * 0.2, Math.min(dur * 0.2 + Math.random() * dur * 0.25, dur - 30)); probeT.push(a);
-      if (nProbes > 1) probeT.push(a + 22 + Math.random() * Math.max(0, dur - 12 - a - 22));
-    }
+    if (nProbes > 0) probeT.push(dur * (50 + 20 * Math.random()) / 90);
     let overlay = null, held = null, lastBot = 0, raf = 0, ended = false;
     const setOv = html => { ov.innerHTML = html ? `<div class="overlay">${html}</div>` : ""; overlay = html ? ov.firstChild : null; };
 
@@ -221,7 +244,9 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
         if (BOT) setTimeout(() => done(1 + Math.floor(Math.random() * 5)), 120);
       });
       [rec.tension, rec.tensionMs] = await ask("얼마나 긴장되나요?", "1 전혀", "5 매우");
-      g.probes.push(rec); setOv(""); g.resume();
+      g.probes.push(rec);
+      for (const n of ["3", "2", "1"]) { setOv(`<div class="in"><div class="muted">곧 이어집니다</div><div class="q" style="font-size:2rem">${n}</div></div>`); await sleep(BOT ? 60 : 1000); }
+      setOv(""); g.resume();
     }
     // ---- blur pause ----
     const onBlur = () => {
@@ -289,7 +314,9 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
 
 async function postGame(idx) {
   mark("post" + idx);
-  const items = [["fun", "이번 게임은 재미있었다"], ["tense", "긴장되고 손에 땀을 쥐었다"], ["fair", "블록이 공정하게(무작위로) 나왔다"]];
+  const items = [["enj1", "이 게임은 전반적으로 재미있었다"], ["enj2", "기회가 된다면 이 게임을 다시 해보고 싶다"],
+    ["ten1", "플레이하는 동안 긴장감이 느껴졌다"], ["ten2", "결과를 알 수 없어 아슬아슬했다"],
+    ["nat", "블록이 나오는 흐름이 자연스럽게 느껴졌다"], ["comp", "내 실력이 결과에 공정하게 반영되었다고 느꼈다"]];
   show(`<div class="card"><h1>${gameName(idx)}에 대한 질문</h1><p class="muted">1 = 전혀 아니다, 7 = 매우 그렇다</p>
     ${items.map(([id, q]) => `<div class="q">${q}</div>${scale(id, 7, "전혀 아니다", "매우 그렇다")}`).join("")}
     <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
@@ -303,11 +330,17 @@ async function compare() {
   show(`<div class="card"><h1>두 게임 비교</h1>
     <div class="q">더 재미있었던 게임은?</div>${choice("fun", two)}
     <div class="q">두 게임 중 하나는 블록이 플레이어의 상황에 맞춰 <u>일부러 조절</u>되었습니다. 어느 게임이었을까요?</div>
-    ${choice("rig", [["1s", "게임 1 (확실)"], ["1g", "게임 1 (짐작)"], ["2g", "게임 2 (짐작)"], ["2s", "게임 2 (확실)"]])}
+    ${choice("rig", [["1s", "게임 1 (확실)"], ["1g", "게임 1 (추측)"], ["2g", "게임 2 (추측)"], ["2s", "게임 2 (확실)"]])}
+    <div class="q">조작되었다고 고른 게임은 나에게 어느 쪽이었다고 느끼나요?</div>
+    ${choice("rigDir", [["help", "나에게 유리하게 도움"], ["hinder", "나에게 불리하게 방해"], ["unsure", "잘 모르겠음"]])}
+    <div class="q">그렇게 느낀 가장 큰 이유는 무엇인가요?</div>
+    ${choice("rigWhy", [["timely", "필요한 블록이 제때 잘 나옴"], ["missing", "특정 블록이 유독 안 나옴"], ["pattern", "블록 순서가 인위적임"], ["hunch", "특별한 근거 없이 느낌·추측"], ["other", "기타 (아래에 적기)"]])}
+    <input type="text" id="whyOther" maxlength="200" placeholder="기타 이유 (선택)">
     <div class="q">두 게임에서 다르게 느낀 점이 있으면 적어 주세요 (선택)</div><textarea id="free" maxlength="1000"></textarea>
     <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
   const go = document.getElementById("go");
-  bindAnswers(S.compare, ["fun", "rig"], go); await waitClick(go);
+  bindAnswers(S.compare, ["fun", "rig", "rigDir", "rigWhy"], go); await waitClick(go);
+  S.compare.whyOther = document.getElementById("whyOther").value.trim();
   S.compare.free = document.getElementById("free").value.trim();
 }
 
@@ -385,23 +418,38 @@ async function finish() {
   window.__STACKLAB = S;
 }
 const summary = () => ({ pid: S.pid, directed, order: ORDER, goal: S.goal, games: S.games.map(g => ({ label: g.label, cond: g.cond, ...g.result, probes: g.probes.length, decisions: g.decisions.length })),
-  post: S.post.map(p => [p.fun, p.tense, p.fair]), compare: [S.compare.fun, S.compare.rig], demo: S.demo, bonus: S.bonus, bytes: JSON.stringify(S).length });
+  post: S.post.map(p => [p.enj1, p.enj2, p.ten1, p.ten2, p.nat, p.comp]), compare: [S.compare.fun, S.compare.rig, S.compare.rigDir, S.compare.rigWhy], assign: S.assign, demo: S.demo, bonus: S.bonus, bytes: JSON.stringify(S).length });
 
 // ---------------- main ----------------
+function deviceBlocked() {
+  if (BOT || DEBUG || URLQ.has("anydevice")) return false;
+  const touchOnly = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
+  return touchOnly || innerWidth < 760;
+}
 async function main() {
   retryPending();
+  if (deviceBlocked()) {
+    show(`<div class="card"><h1>PC에서 참여해 주세요</h1>
+      <p>이 실험은 <b>키보드로 조작하는 게임</b>이라 휴대폰·태블릿에서는 참여할 수 없습니다.</p>
+      <p>키보드가 있는 PC(노트북·데스크톱)의 크롬, 엣지, 사파리 등에서 같은 주소로 접속해 주세요.</p>
+      <p class="muted">${location.origin + location.pathname}</p>
+      <p class="muted">PC인데 이 화면이 보이면 브라우저 창을 더 넓게 한 뒤 새로고침해 주세요.</p></div>`);
+    return;
+  }
+  const assigned = assign();
   await consent();
+  await assigned;
   await howto();
   mark("practice");
   const pr = await playGame({ label: "연습", cond: "fair", dur: DUR("PRACTICE"), goal: 99, r0: 0.08, nProbes: 0, practice: true });
   S.games.push(pr.record());
   const Lp = pr.result.lines;
-  const goal = Math.max(4, Math.min(30, 3 * Lp + 2)); S.goal = goal; S.practiceLines = Lp;
+  const goal = goalOf(Lp); S.goal = goal; S.practiceLines = Lp;
   const r0 = (Lp + 0.5) / DUR("PRACTICE");
   for (let i = 0; i < 2; i++) {
     await goalIntro(goal, i);
     mark("game" + i);
-    const g = await playGame({ label: gameName(i), cond: ORDER[i], dur: DUR("GAME"), goal, r0, nProbes: 2 });
+    const g = await playGame({ label: gameName(i), cond: ORDER[i], dur: DUR("GAME"), goal, r0, nProbes: 1 });
     S.games.push(g.record());
     await postGame(i);
   }

@@ -7,7 +7,7 @@
  */
 const FOLDER_ID = "PUT_DRIVE_FOLDER_ID_HERE";
 const SHEET_FILE = "StackLab_sessions";
-const SHEET = "sessions";
+const SHEET = "sessions_v2";   // v0.2+ (v0.1 rows stay in "sessions")
 const MAX_BYTES = 5 * 1024 * 1024;
 
 function doPost(e) {
@@ -49,7 +49,27 @@ function sheet_(folder) {
   return ss.getSheetByName(SHEET) || ss.insertSheet(SHEET);
 }
 
-function doGet() { return out({ ok: true, service: "stacklab" }); }
+/** GET ?counts=1&phase=pilot -> completed non-test sessions per (directed condition | order) cell, for balanced assignment */
+function doGet(e) {
+  const q = (e && e.parameter) || {};
+  if (!q.counts) return out({ ok: true, service: "stacklab", v: 2 });
+  try {
+    const sh = sheet_(DriveApp.getFolderById(FOLDER_ID)), n = sh.getLastRow();
+    const counts = {};
+    if (n > 1) {
+      const v = sh.getRange(1, 1, n, sh.getLastColumn()).getValues(), h = v[0];
+      const iD = h.indexOf("directed"), iO = h.indexOf("order"), iT = h.indexOf("test"), iP = h.indexOf("phase");
+      for (let r = 1; r < n; r++) {
+        const row = v[r];
+        if (row[iT] === true || String(row[iT]).toUpperCase() === "TRUE") continue;
+        if (q.phase && iP >= 0 && row[iP] !== q.phase) continue;
+        const key = `${row[iD]}|${String(row[iO]).startsWith("fair") ? "fair-first" : "directed-first"}`;
+        counts[key] = (counts[key] || 0) + 1;
+      }
+    }
+    return out({ ok: true, counts });
+  } catch (err) { return out({ ok: false, error: String(err) }); }
+}
 
 function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
@@ -61,17 +81,19 @@ function summarize(d) {
     started: d.started, finished: d.finished, directed: d.directed, order: (d.order || []).join(">"),
     goal: d.goal, practiceLines: d.practiceLines,
   };
+  const blurSec = x => { let t = 0, t0 = null; for (const ev of (x.events || [])) { if (ev[1] === "pause" && ev[2] === "blur") t0 = ev[0]; else if (ev[1] === "resume" && t0 !== null) { t += ev[0] - t0; t0 = null; } } return Math.round(t) / 1000; };
   main.forEach((x, i) => {
-    const p = `g${i + 1}_`, res = x.result || {}, q = post[i] || {};
+    const p = `g${i + 1}_`, res = x.result || {}, q = post[i] || {}, pr = (x.probes || [])[0] || {};
     Object.assign(r, {
-      [p + "cond"]: x.cond, [p + "lines"]: res.lines, [p + "success"]: res.success, [p + "topout"]: res.topout,
+      [p + "cond"]: x.cond, [p + "B"]: x.B, [p + "lines"]: res.lines, [p + "success"]: res.success, [p + "topout"]: res.topout,
       [p + "sec"]: res.sec, [p + "pieces"]: res.pieces, [p + "kl"]: res.klTotal,
-      [p + "fun"]: q.fun, [p + "tense"]: q.tense, [p + "fair"]: q.fair,
-      [p + "probe_tension"]: (x.probes || []).map(z => z.tension).join("|"),
+      [p + "enj1"]: q.enj1, [p + "enj2"]: q.enj2, [p + "ten1"]: q.ten1, [p + "ten2"]: q.ten2, [p + "nat"]: q.nat, [p + "comp"]: q.comp,
+      [p + "probe_t"]: pr.sec, [p + "probe_tension"]: pr.tension, [p + "probe_p"]: pr.p, [p + "blur_s"]: blurSec(x),
     });
   });
   Object.assign(r, {
-    c_fun: c.fun, c_rig: c.rig, c_free: c.free, age: dm.age, exp: dm.exp, phase: d.phase,
+    c_fun: c.fun, c_rig: c.rig, c_rigDir: c.rigDir, c_rigWhy: c.rigWhy, c_whyOther: c.whyOther, c_free: c.free,
+    age: dm.age, exp: dm.exp, phase: d.phase, assign: d.assign && d.assign.how,
     bonus: d.bonus && d.bonus.accepted, bonus_cond: d.bonus && d.bonus.cond,
     bonus_sec: (g.find(x => x.label === "추가 게임") || { result: {} }).result.sec,
     coarse: d.env && d.env.coarse, vw: d.env && d.env.vw, vh: d.env && d.env.vh,

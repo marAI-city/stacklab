@@ -155,21 +155,26 @@ export const lineRate = (lines, elapsed, r0, k = 20) => (lines + r0 * k) / (elap
 // ---------------- the director ----------------
 export const CONDITIONS = {
   fair: { mode: "fair", B: 0 },
-  kl_low: { mode: "kl", B: 0.3 },
-  kl_mid: { mode: "kl", B: 1.5 },
-  kl_high: { mode: "kl", B: 6.0 },
-  greedy: { mode: "greedy", B: Infinity },
+  kl_low: { mode: "kl", B: 0.3 },     // covert: 2AFC accuracy <= 1/2 + sqrt(B/2) = 0.89
+  kl_high: { mode: "kl", B: 2.5 },    // noticeable effect for novice/casual bots
+  greedy: { mode: "greedy", B: Infinity },  // positive control: argmax, no budget
 };
+/** cumulative spending target f(u), u = elapsed / T (late-weighted) */
+export const PACE_GAMMA = 1.3;
+export const paceTarget = (B, u) => B * Math.pow(Math.min(1, Math.max(0, u)), PACE_GAMMA);
 export const klUniform = pi => { let s = 0; for (const p of pi) if (p > 0) s += p * Math.log(p * pi.length); return s; };
 const tilt = (Q, eta) => { const m = Math.max(...Q); const w = Q.map(q => Math.exp(eta * (q - m))); const z = w.reduce((a, b) => a + b, 0); return w.map(x => x / z); };
 
 export class Director {
-  /** cond: key of CONDITIONS; opt: {T (s), seed, eta0, M, depth, cS, cW} */
+  /** cond: key of CONDITIONS; opt: {T (s), seed, M, depth, cS, cW, pStar, stepFrac, qGate, etaMax} */
   constructor(cond, opt = {}) {
     const c = CONDITIONS[cond]; if (!c) throw new Error("unknown condition " + cond);
     this.cond = cond; this.mode = c.mode; this.B = c.B; this.spent = 0;
-    this.T = opt.T ?? 90; this.eta = opt.eta0 ?? 40; this.M = opt.M ?? 8; this.depth = opt.depth ?? 4;
-    this.cS = opt.cS ?? 10; this.cW = opt.cW ?? 1;
+    this.T = opt.T ?? 90; this.M = opt.M ?? 8; this.depth = opt.depth ?? 4;
+    this.cS = opt.cS ?? 10; this.cW = opt.cW ?? 3; this.pStar = opt.pStar ?? 0.6;
+    this.stepFrac = opt.stepFrac ?? 0.05;      // delta: total lead allowed over the pacing curve, as a fraction of B
+    this.qGate = opt.qGate ?? 0.01;            // sd of Q below which intervention is damped (calm board)
+    this.etaMax = opt.etaMax ?? 4000;
     this.rng = mulberry32(opt.seed ?? 1); this.mc = mulberry32((opt.seed ?? 1) ^ 0x9E3779B9);
   }
   /** Q(c) = E[experience utility over the next pieces | next piece = c], common random numbers across c */
@@ -186,6 +191,7 @@ export class Director {
     }
     return Q;
   }
+  /** utility U = cS * sum (dp)^2 - cW * ((p_end - p*)^2 - (p_0 - p*)^2): suspense + pull of the win chance toward p* */
   rollout(ctx, c, sd) {
     const pm = ctx.pm, goal = ctx.goal;
     let b = ctx.board, lines = ctx.lines, t = ctx.tLeft;
@@ -202,28 +208,36 @@ export class Director {
       sus += (p - prev) * (p - prev); prev = p;
       if (q.top) break;
     }
-    return this.cS * sus + this.cW * (prev - p0);
+    const ps = this.pStar;
+    return this.cS * sus - this.cW * ((prev - ps) * (prev - ps) - (p0 - ps) * (p0 - ps));
+  }
+  /** per-step KL allowance kappa_t = min(B - s_t, max(0, B f(u) + delta B - s_t)), damped on calm boards */
+  cap(elapsed, sdQ) {
+    const left = Math.max(0, this.B - this.spent);
+    // carry-over: unspent budget stays available; lead over the curve is limited to stepFrac * B in total
+    let k = Math.min(left, Math.max(0, paceTarget(this.B, elapsed / this.T) + this.stepFrac * this.B - this.spent));
+    if (sdQ < this.qGate) k *= sdQ / this.qGate;  // calm board: little to gain, carry the budget over
+    return k;
   }
   /** ctx: {board, cur, lines, goal, tLeft, elapsed, rate, pm} -> chosen next piece + log record */
   decide(ctx) {
     const Q = this.values(ctx);
-    let pi, kl = 0, eta = 0;
+    const mq = Q.reduce((a, b) => a + b, 0) / NK, sdQ = Math.sqrt(Q.reduce((a, b) => a + (b - mq) * (b - mq), 0) / NK);
+    let pi, kl = 0, eta = 0, cap = 0;
     if (this.mode === "fair") pi = new Array(NK).fill(1 / NK);
     else if (this.mode === "greedy") { const a = Q.indexOf(Math.max(...Q)); pi = Q.map((_, i) => (i === a ? 1 : 0)); kl = Math.log(NK); }
     else {
-      eta = this.eta; pi = tilt(Q, eta); kl = klUniform(pi);
-      const cap = 0.5 * Math.max(0, this.B - this.spent);              // hard budget: sum KL <= B on every path
+      cap = this.cap(ctx.elapsed, sdQ);                      // hard budget: cap <= B - spent, so sum KL <= B on every path
+      eta = this.etaMax; pi = tilt(Q, eta); kl = klUniform(pi);
       if (kl > cap) {
         let lo = 0, hi = eta;
-        for (let it = 0; it < 40; it++) { const mid = (lo + hi) / 2; if (klUniform(tilt(Q, mid)) > cap) hi = mid; else lo = mid; }
+        for (let it = 0; it < 50; it++) { const mid = (lo + hi) / 2; if (klUniform(tilt(Q, mid)) > cap) hi = mid; else lo = mid; }
         eta = lo; pi = tilt(Q, eta); kl = klUniform(pi);
       }
-      // pacing: spend the budget roughly in proportion to elapsed time, more where Q spreads more
-      const target = this.B * Math.min(1, (ctx.elapsed + 5) / this.T);
-      this.eta = Math.min(2000, Math.max(1, this.eta * (this.spent + kl > target ? 0.8 : 1.12)));
     }
     this.spent += kl;
     const kind = sampleIdx(pi, this.rng());
-    return { kind, Q: Q.map(q => +q.toFixed(5)), pi: pi.map(p => +p.toFixed(4)), kl: +kl.toFixed(5), eta: +eta.toFixed(2), spent: +this.spent.toFixed(4) };
+    return { kind, Q: Q.map(q => +q.toFixed(5)), pi: pi.map(p => +p.toFixed(4)), kl: +kl.toFixed(5), eta: +eta.toFixed(2),
+             spent: +this.spent.toFixed(4), cap: +cap.toFixed(5), sdQ: +sdQ.toFixed(5) };
   }
 }

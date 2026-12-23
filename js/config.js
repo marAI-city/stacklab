@@ -11,11 +11,13 @@ window.STACKLAB_CONFIG = {
   CONTACT: "ahyun@hanbat.ac.kr",
   IRB_CONTACT: "[소속 기관 IRB 연락처]",
   IRB_NO: "[IRB 승인(면제) 번호]",
-  // durations in seconds (total play time = PRACTICE + 2 x GAME (+ optional BONUS) = 3.5 (4.5) min)
-  PRACTICE: 30,
+  // durations in seconds (total play time = PRACTICE + 2 x GAME (+ optional BONUS) = 3.75 (4.75) min)
+  PRACTICE: 45,
   GAME: 90,
   BONUS: 60,
   // director conditions randomised against the fair game (one per participant)
-  DIRECTED: ["kl_low", "kl_mid", "kl_high", "greedy"],
-  VERSION: "0.1.0",
+  DIRECTED: ["kl_low", "kl_high", "greedy"],
+  // goal of a 90 s game = clamp(2 x practice lines + 2, 4, GOAL_CAP)
+  GOAL_CAP: 48,
+  VERSION: "0.2.0",
 };

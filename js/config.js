@@ -3,7 +3,7 @@ window.STACKLAB_CONFIG = {
   // "pilot" while friends test the site, "main" for the IRB-approved study (stored with every record)
   PHASE: "pilot",
   // Google Apps Script web-app URL that stores the data (see apps_script/README.md). Empty = no upload (download button only).
-  ENDPOINT: "",
+  ENDPOINT: "https://script.google.com/macros/s/AKfycbyJT2GgzTCZ1CUzW7B6cYA_oF-qfk0q9uyV1c1bJAEbJM6Oxgr11zLZ3CDRWD260wZ05A/exec",
   // Shown on the consent / debrief pages
   STUDY_TITLE: "블록 퍼즐 게임 경험 연구",
   PI: "Ahyun Lee (이아현), Assistant Professor",

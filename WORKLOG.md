@@ -18,3 +18,11 @@
    basis (시행규칙 제13조 — article text still to be verified at law.go.kr), form answers, consent text, all measures,
    recruitment notice, debrief, checklist.
 6. Director simulation with bot players (`sim/sim_director.mjs`, results `sim/sim_v0.txt`).
+7. Site runs from file:// (classic scripts + `js/engine.js` bundle from `tools/build.mjs`); `PHASE` flag (pilot/main).
+8. Fewer questions (33 -> 14 required taps): probe = tension only; post-game = fun, tense, fair; compare = more fun +
+   which game was adjusted (sure/guess, one tap); background = age band, block-puzzle experience. Controls panel shown
+   during play (keyboard) / one line under the touch buttons (mobile).
+9. Deployed: https://marai-city.github.io/stacklab/ (repo marAI-city/stacklab). Data receiver = standalone Apps Script
+   writing to the researcher's Drive folder (JSON per participant + sheet StackLab_sessions). Live end-to-end test from
+   the Pages URL uploaded OK (test record). Folder-ID-filled script kept in `private/` (git-ignored).
+10. IRB package exported to PDF: `private/StackLab_IRB_심의면제_신청자료.pdf` (6 pages, A4), copy on the Desktop.

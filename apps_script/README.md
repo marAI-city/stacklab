@@ -22,3 +22,11 @@ What is stored
 - No names, emails or IP addresses are sent.
 
 After editing `Code.gs` later: **Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy** (same URL).
+
+## Updating to v0.2 (required once)
+v0.2 adds new questionnaire fields, writes summary rows to a new sheet `sessions_v2`, and answers
+`GET ?counts=1` with the number of completed sessions per (condition | order) cell for balanced assignment.
+1. Open the Apps Script project, replace all code with the new `Code.gs` (keep your `FOLDER_ID`). Save.
+2. **Deploy → Manage deployments → ✏ (edit) → Version: New version → Deploy.** The /exec URL stays the same.
+Until this is done the site still works: every full JSON file is saved, but summary rows go to the old sheet with old
+columns and assignment falls back to simple randomisation.

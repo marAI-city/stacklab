@@ -26,3 +26,11 @@
    writing to the researcher's Drive folder (JSON per participant + sheet StackLab_sessions). Live end-to-end test from
    the Pages URL uploaded OK (test record). Folder-ID-filled script kept in `private/` (git-ignored).
 10. IRB package exported to PDF: `private/StackLab_IRB_심의면제_신청자료.pdf` (6 pages, A4), copy on the Desktop.
+11. v0.2.0 (2026-12-24): 3 directed conditions (KL-low 0.3, KL-high 2.5, Greedy); director utility
+    cS*sum(dp^2) - cW*((p_end-p*)^2-(p0-p*)^2) with cW=3, p*=0.6; step cap kappa = min(B-s, max(0, B u^1.3 + 0.05B - s)),
+    damped by sd(Q)/0.01 on calm boards; bisection keeps s_T <= B. Practice 45 s, goal = clamp(2*prac+2, 4, 48).
+    Desktop-only guard; one probe at 50-70 s + 3-2-1 countdown; 6 post-game items (enj1/2, ten1/2, nat, comp);
+    comparison adds rigDir and rigWhy (+whyOther). Balanced cell assignment via receiver GET ?counts=1 (needs Apps
+    Script redeploy; falls back to random). Tuning grid in sim/tune (cW x p* x B_high, N=20), final sim/sim_v1.json (N=60).
+12. Analysis pipeline manuscript/analysis/analyze_bot.py: sim | sessions --label bot|human; QC1-3, Spearman-Brown/alpha,
+    paired H1, binomial + TOST(+-0.15) + BF01 for detection, calibration/Brier, probe correlations, pilot section output.

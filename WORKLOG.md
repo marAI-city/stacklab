@@ -34,3 +34,12 @@
     Script redeploy; falls back to random). Tuning grid in sim/tune (cW x p* x B_high, N=20), final sim/sim_v1.json (N=60).
 12. Analysis pipeline manuscript/analysis/analyze_bot.py: sim | sessions --label bot|human; QC1-3, Spearman-Brown/alpha,
     paired H1, binomial + TOST(+-0.15) + BF01 for detection, calibration/Brier, probe correlations, pilot section output.
+13. v0.3.0 (2026-12-24): receiver reserves cells under the script lock (GET ?assign=1; completed valid + running sessions,
+    20 min expiry; sheet sessions_v3 with QC columns; flush before unlock). Same Code.gs tested locally with
+    `sim/receiver_emulator.mjs` (36 simultaneous starts -> 6 per cell; lock disabled -> unequal). Probe window 35-55 s;
+    comp item without "fairly"; repeat gate (is_repeat, ?lab for shared PCs);
+    bots play like the simulated novice/casual/expert. Analysis: QC1 idle rule, QC4, Holm over 6 tests, H3 = BF01>3 and
+    binomial p>.05 and Holm-significant enjoyment gain, TOST secondary (+-0.20; pooled KL +-0.15), rule characteristics table.
+14. Live test v0.3.0: 36 full-length bot sessions (18 at a time) -> 6 per cell, 0 budget violations, probe in 61/72 games
+    (50-70 s window: 68 % expected). `sim/engine_check.mjs`: real engine vs offline simulation; gravity makes slow bots top
+    out earlier (novice 53 s instead of 76 s, fair success 0.06), so check real beginners in the pilot.

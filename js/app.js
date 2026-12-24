@@ -186,7 +186,7 @@ async function goalIntro(goal, idx) {
   show(`<div class="card"><h1>${gameName(idx)} / 2</h1>
   <ul><li><b>90초</b> 동안 <b>${goal}줄</b>을 지우는 것이 목표입니다. 목표를 달성해도 시간이 끝날 때까지 계속 하세요.</li>
   <li>블록이 맨 위까지 쌓이면 그 게임은 바로 끝납니다.</li>
-  <li>편하게, 평소처럼 해 주세요.</li>
+  <li>두 게임은 <b>블록이 나오는 방식이 다를 수 있습니다.</b> 편하게, 평소처럼 해 주세요.</li>
   <li>게임 중 한 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다. 숫자 키(1–5)나 버튼으로 답하면 3초 뒤에 이어집니다.</li></ul>
   <div class="row"><button class="btn" id="go">${gameName(idx)} 시작</button></div></div>`);
   const go = document.getElementById("go"); if (BOT) setTimeout(() => go.click(), 100); await waitClick(go);

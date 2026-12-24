@@ -7,7 +7,7 @@ const [url, outdir, maxS = "120", every = "6", width = "1280", height = "860", m
 mkdirSync(outdir, { recursive: true });
 const CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const port = 9300 + Math.floor(Math.random() * 500);
-const chrome = spawn(CHROME, ["--headless=new", "--disable-gpu", "--no-first-run", `--remote-debugging-port=${port}`,
+const chrome = spawn(CHROME, ["--headless=new", "--disable-gpu", "--no-first-run", ...(url.includes("endpoint=http://127.0.0.1") ? ["--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests"] : []), `--remote-debugging-port=${port}`,
   `--user-data-dir=${outdir}/profile`, `--window-size=${width},${height}`, "about:blank"], { stdio: "ignore" });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws, id = 0; const pending = new Map(); const logs = [];

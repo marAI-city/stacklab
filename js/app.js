@@ -1,6 +1,8 @@
 // Stack Lab study flow: consent -> how-to -> practice -> game 1 -> questions -> game 2 -> questions -> comparison
 // -> background -> optional bonus game -> upload -> debrief. URL flags: ?debug (HUD), ?bot (auto-play + auto-answer),
-// ?fast (short games), ?cond=kl_mid&order=fair-first (fix the assignment), ?endpoint=URL (override CONFIG.ENDPOINT).
+// ?fast (short games), ?cond=kl_low&order=fair-first (fix the assignment), ?endpoint=URL (override CONFIG.ENDPOINT),
+// ?skill=novice|casual|expert (bot), ?run=tag (balance pool of test runs), ?lab (shared lab PC: a new person may take part
+// on a browser that already completed the study), ?repeatcheck (use the repeat marks in test runs, too).
 (function () {
 "use strict";
 const C = window.StackCore, Game = window.StackGame.Game, CONFIG = window.STACKLAB_CONFIG;
@@ -17,47 +19,79 @@ const now = () => Math.round(performance.now());
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------- assignment ----------------
-// 6 cells = directed condition x order; the receiver returns completed counts per cell, the least-filled cell is used
+// 6 cells = directed condition x order. The receiver reserves the least-filled cell under a lock (completed + running
+// sessions), so people who start at the same time get different cells. Called during practice; the result is needed at game 1.
 let directed = CONFIG.DIRECTED[Math.floor(Math.random() * CONFIG.DIRECTED.length)];
 let ORDER = Math.random() < 0.5 ? ["fair", directed] : [directed, "fair"];
+const cellsOf = () => CONFIG.DIRECTED.flatMap(d => [`${d}|fair-first`, `${d}|directed-first`]);
+async function getJSON(url, ms) {
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms);
+  try { return await (await fetch(url, { signal: ctl.signal })).json(); } finally { clearTimeout(tm); }
+}
 async function assign() {
-  const qc = URLQ.get("cond"), forced = C.CONDITIONS[qc] && qc !== "fair";
+  const qc = URLQ.get("cond"), forced = C.CONDITIONS[qc] && qc !== "fair", t0 = now();
+  let cell = null, how = "random";
   if (forced || URLQ.has("order")) {
     if (forced) directed = qc;
     const ff = URLQ.has("order") ? URLQ.get("order") === "fair-first" : Math.random() < 0.5;
-    ORDER = ff ? ["fair", directed] : [directed, "fair"]; S.assign = { how: "url" };
-  } else {
-    let how = "random";
-    try {
-      if (!ENDPOINT) throw new Error("no endpoint");
-      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 3500);
-      const r = await fetch(`${ENDPOINT}?counts=1&phase=${encodeURIComponent(CONFIG.PHASE)}&v=${encodeURIComponent(CONFIG.VERSION)}`, { signal: ctl.signal });
-      clearTimeout(tm);
-      const j = await r.json();
-      if (j && j.counts) {
-        const cells = []; for (const d of CONFIG.DIRECTED) for (const ff of [true, false]) cells.push({ d, ff, n: j.counts[`${d}|${ff ? "fair-first" : "directed-first"}`] || 0 });
-        const m = Math.min(...cells.map(c => c.n)), pick = cells.filter(c => c.n === m);
-        const c = pick[Math.floor(Math.random() * pick.length)];
-        directed = c.d; ORDER = c.ff ? ["fair", directed] : [directed, "fair"]; how = "balanced";
-      }
-    } catch (e) { /* receiver unreachable or old version: keep the random assignment */ }
-    S.assign = { how };
+    ORDER = ff ? ["fair", directed] : [directed, "fair"]; how = "url";
+  } else if (S.is_repeat) how = "repeat";                    // trial runs do not take up a cell
+  else if (ENDPOINT) {
+    const url = `${ENDPOINT}?assign=1&counts=1&pid=${pid}&phase=${encodeURIComponent(CONFIG.PHASE)}&pool=${encodeURIComponent(S.pool)}`;
+    for (let k = 0; k < 2 && !cell; k++) {
+      try {
+        const j = await getJSON(url, 18000);
+        if (j && cellsOf().includes(j.cell)) { cell = j.cell; how = "reserved"; }
+        else if (j && j.counts) {                            // receiver older than v3: least-completed cell, no reservation
+          const n = c => j.counts[c] || 0, m = Math.min(...cellsOf().map(n)), pick = cellsOf().filter(c => n(c) === m);
+          cell = pick[Math.floor(Math.random() * pick.length)]; how = "counts";
+        }
+      } catch (e) { /* unreachable: retry once, then keep the random assignment */ }
+    }
+    if (cell) { directed = cell.split("|")[0]; ORDER = cell.endsWith("fair-first") ? ["fair", directed] : [directed, "fair"]; }
   }
-  S.directed = directed; S.order = ORDER;
+  S.assign = { how, ms: now() - t0 }; S.directed = directed; S.order = ORDER;
 }
 const pid = rid(10);
 const S = {
   v: CONFIG.VERSION, phase: CONFIG.PHASE, pid, code: pid.slice(0, 6).toUpperCase(), started: new Date().toISOString(),
   directed, order: ORDER, test: DEBUG || BOT || FAST,
+  pool: DEBUG || BOT || FAST ? "test:" + (URLQ.get("run") || "default") : CONFIG.PHASE,   // sessions balanced together
+  is_repeat: false, shared_browser: false, prior: null,
   env: { ua: navigator.userAgent, lang: navigator.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     sw: screen.width, sh: screen.height, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
     coarse: matchMedia("(pointer: coarse)").matches, touch: "ontouchstart" in window },
   screens: [], consent: null, games: [], post: [], compare: {}, demo: {}, bonus: { offered: true, accepted: null },
 };
+const BOT_SKILLS = { novice: { beta: 0.6, spp: 2.2 }, casual: { beta: 1.5, spp: 1.6 }, expert: { beta: 6, spp: 1.0 } };   // as in sim/sim_director.mjs
+if (BOT) S.botSkill = BOT_SKILLS[URLQ.get("skill")] ? URLQ.get("skill") : Object.keys(BOT_SKILLS)[Math.floor(Math.random() * 3)];
+const BOTP = BOT_SKILLS[S.botSkill];
 const mark = name => S.screens.push([name, now()]);
 const pm = new C.PlayerModel(1.0, 1.6);                     // player model carried across games (skill estimate)
 
 const goalOf = lp => Math.max(4, Math.min(CONFIG.GOAL_CAP || 48, 2 * lp + 2));
+
+// ---------------- repeat participation (someone who has seen the comparison questions or debrief knows the purpose) ----------------
+const DONE = "stacklab_done", STARTS = "stacklab_starts";
+const TRACK = !S.test || URLQ.has("repeatcheck");             // automated and debug runs neither read nor write the marks
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage disabled */ } };
+function markDone() { if (TRACK) lsSet(DONE, JSON.stringify({ v: CONFIG.VERSION, phase: CONFIG.PHASE, at: new Date().toISOString() })); }
+async function repeatGate() {
+  if (!TRACK) return;
+  let done = null; try { done = JSON.parse(lsGet(DONE)); } catch (e) { done = { v: "?" }; }
+  S.prior = { starts: +(lsGet(STARTS) || 0), done };
+  if (!done) return;
+  mark("repeat");
+  show(`<div class="card"><h1>이미 참여하셨습니다</h1>
+    <p>이 브라우저에는 이 연구에 참여를 마친 기록이 있습니다. 참여해 주셔서 감사합니다. 연구에는 <b>한 번만</b> 참여하실 수 있습니다.</p>
+    <p>원하시면 <b>체험용</b>으로 다시 해 보실 수 있습니다. 체험 기록은 '재참여'로 표시되어 연구 분석에서 제외됩니다.</p>
+    <div class="row"><button class="btn ghost" id="again">체험용으로 다시 하기</button>${URLQ.has("lab") ? '<button class="btn" id="fresh">저는 처음 참여합니다 (공용 PC)</button>' : ""}</div></div>`);
+  const again = document.getElementById("again"), fresh = document.getElementById("fresh");
+  if (BOT) setTimeout(() => (fresh || again).click(), 100);
+  const isNew = await new Promise(r => { again.onclick = () => r(false); if (fresh) fresh.onclick = () => r(true); });
+  S.is_repeat = !isNew; S.shared_browser = isNew;
+}
 
 // ---------------- small UI helpers ----------------
 const show = html => { app.innerHTML = html; window.scrollTo(0, 0); };
@@ -98,7 +132,7 @@ async function consent() {
     <li>마지막에 원하시면 60초 한 판을 더 할 수 있습니다 (선택).</li></ul>
     <h3>3. 수집하는 정보</h3>
     <p>게임 조작 기록(키 입력과 블록 배치 시각), 질문 응답, 연령대·게임 경험, 브라우저 종류와 화면 크기.
-    <b>이름, 연락처, IP 주소 등 개인을 알아볼 수 있는 정보는 수집하지 않습니다.</b> 자료는 무작위 참여 코드로만 구분됩니다.</p>
+    <b>이름, 연락처, IP 주소 등 개인을 알아볼 수 있는 정보는 수집하지 않습니다.</b> 자료는 무작위 참여 코드로만 구분됩니다. 중복 참여를 막기 위해 이 브라우저에 참여 시작·완료 표시만 저장합니다.</p>
     <h3>4. 위험과 불편, 이익</h3>
     <p>일반적인 게임을 하는 정도의 부담 외에 예상되는 위험은 없습니다. 깜빡이는 화면에 발작을 일으킨 적이 있는 분은 참여하지 마십시오. 눈이 피로하거나 불편하면 언제든 멈추셔도 됩니다. 참여로 얻는 직접적인 이익은 없으며, 결과는 더 나은 게임 설계 연구에 쓰입니다.</p>
     <h3>5. 자발적 참여와 중단</h3>
@@ -114,7 +148,7 @@ async function consent() {
   <div class="q">만 19세 이상이십니까?</div>
   ${choice("adult", [["yes", "예"], ["no", "아니오"]])}
   <label class="chk"><input type="checkbox" id="agree"> <span>위 설명을 읽고 이해했으며, 자발적으로 연구 참여에 동의합니다.</span></label>
-  <div class="row"><button class="btn" id="go" disabled>동의하고 시작</button></div></div>`);
+  <div class="row"><button class="btn" id="go" disabled>동의하고 시작</button></div><p class="muted" style="font-size:.75rem">v${CONFIG.VERSION}</p></div>`);
   const st = {}, go = document.getElementById("go"), ag = document.getElementById("agree");
   const upd = () => { go.disabled = !(st.adult && ag.checked); };
   app.querySelector(".choice").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
@@ -127,6 +161,7 @@ async function consent() {
     throw new Error("not adult");
   }
   S.consent = { at: new Date().toISOString() };
+  if (TRACK) lsSet(STARTS, +(lsGet(STARTS) || 0) + 1);
 }
 
 async function howto() {
@@ -151,7 +186,7 @@ async function goalIntro(goal, idx) {
   show(`<div class="card"><h1>${gameName(idx)} / 2</h1>
   <ul><li><b>90초</b> 동안 <b>${goal}줄</b>을 지우는 것이 목표입니다. 목표를 달성해도 시간이 끝날 때까지 계속 하세요.</li>
   <li>블록이 맨 위까지 쌓이면 그 게임은 바로 끝납니다.</li>
-  <li>두 게임은 <b>블록이 나오는 방식이 다를 수 있습니다.</b> 편하게, 평소처럼 해 주세요.</li>
+  <li>편하게, 평소처럼 해 주세요.</li>
   <li>게임 중 한 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다. 숫자 키(1–5)나 버튼으로 답하면 3초 뒤에 이어집니다.</li></ul>
   <div class="row"><button class="btn" id="go">${gameName(idx)} 시작</button></div></div>`);
   const go = document.getElementById("go"); if (BOT) setTimeout(() => go.click(), 100); await waitClick(go);
@@ -224,10 +259,10 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
     const elT = document.getElementById("tleft"), elTb = document.getElementById("tbar"), elL = document.getElementById("lines"), elLb = document.getElementById("lbar");
     const dbg = document.getElementById("dbg");
     const g = new Game({ cond, duration: dur, goal, seed: seed32(), r0, pm, label });
-    // probe time: one random moment in [50, 70] s of a 90 s game (same fractions for other durations)
+    // probe time: one random moment in [35, 55] s of a 90 s game (same fractions for other durations)
     const probeT = [];
-    if (nProbes > 0) probeT.push(dur * (50 + 20 * Math.random()) / 90);
-    let overlay = null, held = null, lastBot = 0, raf = 0, ended = false;
+    if (nProbes > 0) probeT.push(dur * (35 + 20 * Math.random()) / 90);
+    let overlay = null, held = null, botPiece = -1, botAt = 0, raf = 0, ended = false;
     const setOv = html => { ov.innerHTML = html ? `<div class="overlay">${html}</div>` : ""; overlay = html ? ov.firstChild : null; };
 
     // ---- probes ----
@@ -283,9 +318,17 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
     const frame = () => {
       const t = performance.now();
       if (held && !g.paused && !g.over) { if (t - held.t0 > 170 && t - held.last > 50) { g.move(held.d); held.last = t; } }
-      if (BOT && g.cur && !g.paused && !g.over && t - lastBot > 280) {
-        lastBot = t; const pls = C.placements(g.board, g.cur.k);
-        if (pls.length) { const bp = new C.PlayerModel(2.5); const q = pls[bp.pick(pls, Math.random())]; if (g.touch()) { g.cur.r = q.r; g.cur.x = q.x; g.cur.y = 0; g.hardDrop(); } }
+      if (BOT && g.cur && !g.paused && !g.over) {
+        if (botPiece !== g.pieces.length) { botPiece = g.pieces.length; botAt = g.gt() + 1000 * BOTP.spp * (0.7 + 0.6 * Math.random()); }
+        if (g.gt() >= botAt) {
+          const pls = C.placements(g.board, g.cur.k);
+          if (pls.length) {                                  // same inputs as a player: rotate, shift, drop
+            const q = pls[new C.PlayerModel(BOTP.beta).pick(pls, Math.random())];
+            for (let k = 0; k < 4 && g.cur.r !== q.r; k++) g.rotate(1);
+            for (let k = 0; k < C.W && g.cur.x !== q.x; k++) g.move(Math.sign(q.x - g.cur.x));
+          }
+          g.hardDrop();
+        }
       }
       g.update();
       if (!g.over && !g.paused && probeT.length && g.elapsed() >= probeT[0] && g.cur) { probeT.shift(); probe(); }
@@ -316,7 +359,7 @@ async function postGame(idx) {
   mark("post" + idx);
   const items = [["enj1", "이 게임은 전반적으로 재미있었다"], ["enj2", "기회가 된다면 이 게임을 다시 해보고 싶다"],
     ["ten1", "플레이하는 동안 긴장감이 느껴졌다"], ["ten2", "결과를 알 수 없어 아슬아슬했다"],
-    ["nat", "블록이 나오는 흐름이 자연스럽게 느껴졌다"], ["comp", "내 실력이 결과에 공정하게 반영되었다고 느꼈다"]];
+    ["nat", "블록이 나오는 흐름이 자연스럽게 느껴졌다"], ["comp", "내 실력이 결과에 그대로 반영되었다고 느꼈다"]];
   show(`<div class="card"><h1>${gameName(idx)}에 대한 질문</h1><p class="muted">1 = 전혀 아니다, 7 = 매우 그렇다</p>
     ${items.map(([id, q]) => `<div class="q">${q}</div>${scale(id, 7, "전혀 아니다", "매우 그렇다")}`).join("")}
     <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
@@ -436,21 +479,22 @@ async function main() {
       <p class="muted">PC인데 이 화면이 보이면 브라우저 창을 더 넓게 한 뒤 새로고침해 주세요.</p></div>`);
     return;
   }
-  const assigned = assign();
+  await repeatGate();
   await consent();
-  await assigned;
   await howto();
+  const assigned = assign();                                 // in the background while the participant practises
   mark("practice");
   const pr = await playGame({ label: "연습", cond: "fair", dur: DUR("PRACTICE"), goal: 99, r0: 0.08, nProbes: 0, practice: true });
   S.games.push(pr.record());
   const Lp = pr.result.lines;
+  await assigned;
   const goal = goalOf(Lp); S.goal = goal; S.practiceLines = Lp;
   const r0 = (Lp + 0.5) / DUR("PRACTICE");
   for (let i = 0; i < 2; i++) {
     await goalIntro(goal, i);
     mark("game" + i);
     const g = await playGame({ label: gameName(i), cond: ORDER[i], dur: DUR("GAME"), goal, r0, nProbes: 1 });
-    S.games.push(g.record());
+    S.games.push(g.record()); if (i === 1) markDone();
     await postGame(i);
   }
   await compare();

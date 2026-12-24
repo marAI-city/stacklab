@@ -16,17 +16,21 @@ each submission into the researcher's Drive folder. The folder therefore does **
    (or send it to whoever maintains the site).
 
 What is stored
-- `StackLab_sessions` (sheet `sessions`): one summary row per participant.
+- `StackLab_sessions` (sheet `sessions_v3`): one summary row per participant.
 - One JSON file per participant (`<pid>.json`; test runs `TEST_<pid>.json`) with every key press, piece placement,
   director decision and answer.
 - No names, emails or IP addresses are sent.
 
 After editing `Code.gs` later: **Deploy → Manage deployments → ✏ Edit → Version: New version → Deploy** (same URL).
 
-## Updating to v0.2 (required once)
-v0.2 adds new questionnaire fields, writes summary rows to a new sheet `sessions_v2`, and answers
-`GET ?counts=1` with the number of completed sessions per (condition | order) cell for balanced assignment.
+## Updating to v0.3 (required once before collecting data)
+v0.3 reserves a cell (condition x order) for each started session under the script lock, so people who start at the same
+time are still spread evenly; a cell is released 20 minutes after an unfinished start. Only valid sessions (QC1-QC4 passed)
+count as filled. Summary rows go to a new sheet `sessions_v3` with QC, repeat and input-count columns.
 1. Open the Apps Script project, replace all code with the new `Code.gs` (keep your `FOLDER_ID`). Save.
-2. **Deploy → Manage deployments → ✏ (edit) → Version: New version → Deploy.** The /exec URL stays the same.
-Until this is done the site still works: every full JSON file is saved, but summary rows go to the old sheet with old
-columns and assignment falls back to simple randomisation.
+2. **Deploy > Manage deployments > edit (pencil) > Version: New version > Deploy.** The /exec URL stays the same.
+3. Check: opening the /exec URL shows `"v":3`; `/exec?counts=1&pool=pilot` shows completed and reserved sessions per cell.
+Until this is done the site still works, but assignment only looks at completed sessions and summary rows use the old columns.
+A reservation holds only a random session id, the cell and an expiry time.
+
+Local test of this script without Google: `node sim/receiver_emulator.mjs stress`.

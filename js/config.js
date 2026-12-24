@@ -19,5 +19,5 @@ window.STACKLAB_CONFIG = {
   DIRECTED: ["kl_low", "kl_high", "greedy"],
   // goal of a 90 s game = clamp(2 x practice lines + 2, 4, GOAL_CAP)
   GOAL_CAP: 48,
-  VERSION: "0.2.0",
+  VERSION: "0.3.0",
 };

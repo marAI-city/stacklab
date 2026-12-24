@@ -43,4 +43,4 @@ try {
   if (data) writeFileSync(`${outdir}/data.json`, data);
   console.log("done:", done, "bytes:", data ? data.length : 0);
   console.log(logs.slice(0, 20).join("\n"));
-} finally { chrome.kill(); }
+} finally { try { await send("Browser.close"); await sleep(800); } catch (e) { } chrome.kill(); }

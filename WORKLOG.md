@@ -55,3 +55,9 @@
     `sim/sweep_v040.json`). New: B = 2.5 / 10 / unbounded; a full board is emptied and play resumes after 3 s; goal max(2, 2p+1);
     QC1 < 5 inputs or < 10 pieces; decisions about 7x faster (`placementsRows`, checked against `placements`). Confirmatory tests: pooled experience effect,
     detection trend over budgets, participants vs ideal observer. Analysis: manuscript/analysis/analyze.py. Receiver v5, sheet sessions_v4.
+17. v0.5.0 (2026-12-25), after a five-person pilot of v0.4.0. Findings: two beginners only hammered the space bar in the practice game; beginners need
+    4-5.5 s per block (bots: 2.2 s); placements are described much better by "good choice or slip" than by one temperature.
+    Changes: guided key practice (five steps, untimed) before the 45 s practice; player model with skill and slip rate on a Bayesian grid; belief model
+    refitted (state-weighted, better calibrated); simulated players take the pilot's speeds and slip rates; budgets 5 / 20 / unbounded because 2.5 had almost
+    no effect with such players (`sim/sweep_v050.json`, 5040 pairs). Analysis: order-adjusted H1, H3 against an observer who uses 10% of the evidence,
+    accuracy corrected for a preference for one answer. Receiver unchanged (v5).

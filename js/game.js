@@ -29,7 +29,7 @@ export class Game {
     this.spawn(Math.floor(this.rng() * C.NK));
   }
   rate() { return C.lineRate(this.lines, this.elapsed(), this.r0); }
-  beliefNow() { return C.belief({ lines: this.lines, goal: this.goal, tLeft: this.tLeft(), f: C.features(this.board), rate: this.rate(), spp: this.pm.spp, beta: this.pm.beta }); }
+  beliefNow() { return C.belief({ lines: this.lines, goal: this.goal, tLeft: this.tLeft(), f: C.features(this.board), rate: this.rate(), spp: this.pm.spp, beta: this.pm.beta, eps: this.pm.eps }); }
   /** the stack reached the top: empty the board and go on after REFILL_S seconds; the clock keeps running, lines are kept */
   refill() {
     this.topouts++; this.cur = null; this.board = C.newBoard(); this.refillAt = this.gt() + 1000 * C.REFILL_S; this.ev("full"); this.soft = false;
@@ -43,7 +43,7 @@ export class Game {
     // the director chooses the piece that enters the preview now
     const d = this.dir.decide({ board: this.board, cur: k, lines: this.lines, goal: this.goal, tLeft: this.tLeft(),
                                 elapsed: this.elapsed(), rate: this.rate(), pm: this.pm });
-    d.i = this.pieces.length; d.p0 = +this.beliefNow().toFixed(4); d.t = Math.round(this.gt()); d.beta = +this.pm.beta.toFixed(3);
+    d.i = this.pieces.length; d.p0 = +this.beliefNow().toFixed(4); d.t = Math.round(this.gt()); d.beta = +this.pm.beta.toFixed(3); d.eps = +this.pm.eps.toFixed(3); d.spp = +this.pm.spp.toFixed(2);
     this.decisions.push(d); this.next = d.kind;
     this.curLog = { i: this.pieces.length, k, ts: Math.round(this.gt()), tf: null, n: { L: 0, R: 0, CW: 0, CCW: 0, SD: 0 }, hd: false, pre: this.board };
     this.ev("spawn", k);
@@ -90,8 +90,9 @@ export class Game {
     const idx = pls.findIndex(q => C.cellsKey(c.k, q.r, q.x, q.y) === key);
     const sorted = pls.map(q => q.v).sort((a, b) => b - a);
     const dt = (this.gt() - L.ts) / 1000;
-    if (idx >= 0) this.pm.observe(pls, idx);
-    this.pm.observeTime(dt);
+    const mash = L.hd && dt < 0.4 && !(L.n.L + L.n.R + L.n.CW + L.n.CCW);   // space bar hammered: says nothing about skill or speed
+    if (idx >= 0 && !mash) this.pm.observe(pls, idx);
+    if (!mash) this.pm.observeTime(dt);
     this.board = board; this.lines += lines;
     const f = C.features(board), top = C.toppedOut(board);
     Object.assign(L, { tl: Math.round(this.gt()), r: c.r, x: c.x, y: c.y, lines, top,
@@ -99,7 +100,7 @@ export class Game {
       rank: idx >= 0 ? sorted.indexOf(pls[idx].v) + 1 : null, nPl: pls.length,
       v: idx >= 0 ? +pls[idx].v.toFixed(3) : null, vBest: +sorted[0].toFixed(3),
       p: +this.beliefNow().toFixed(4),
-      beta: +this.pm.beta.toFixed(3), board: C.boardCode(board) });
+      beta: +this.pm.beta.toFixed(3), eps: +this.pm.eps.toFixed(3), spp: +this.pm.spp.toFixed(2), mash: mash || undefined, board: C.boardCode(board) });
     delete L.pre; this.pieces.push(L);
     this.ev("lock", lines || undefined);
     if (lines) {

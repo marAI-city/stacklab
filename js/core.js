@@ -153,22 +153,25 @@ export function placementsRows(r, k) {
   return out;
 }
 
-// ---------------- player model (Boltzmann over placement values; skill = inverse temperature beta) ----------------
+// ---------------- player model: with probability 1 - eps a Boltzmann choice over placement values (inverse temperature beta), else a slip (any placement) ----------------
+const GB = [0.5, 1, 2, 4, 8], GE = [0.02, 0.1, 0.2, 0.35, 0.5, 0.7, 0.9], FORGET = 0.97;
 export class PlayerModel {
-  constructor(beta = 1.0, spp = 1.6) { this.beta = beta; this.spp = spp; this.n = 0; }
-  probs(pls) {
+  constructor(beta = 3.0, spp = 2.5, eps = 0.3) { this.beta = beta; this.spp = spp; this.eps = eps; this.n = 0; this.lp = null; }
+  probs(pls, beta = this.beta, eps = this.eps) {
     let m = -1e18; for (const q of pls) m = Math.max(m, q.v);
-    const p = pls.map(q => Math.exp(this.beta * (q.v - m))); const z = p.reduce((a, b) => a + b, 0);
-    return p.map(x => x / z);
+    const p = pls.map(q => Math.exp(beta * (q.v - m))); const z = p.reduce((a, b) => a + b, 0);
+    return p.map(x => (1 - eps) * x / z + eps / pls.length);
   }
   pick(pls, u) { return sampleIdx(this.probs(pls), u); }
-  /** online maximum-likelihood step on beta from an observed placement (index into pls) */
+  /** Bayesian update of (beta, eps) on a grid from an observed placement (index into pls), with slow forgetting */
   observe(pls, idx) {
-    const p = this.probs(pls); let ev = 0; pls.forEach((q, i) => { ev += p[i] * q.v; });
-    const g = pls[idx].v - ev, lr = 0.25 / (1 + 0.05 * this.n);
-    this.beta = Math.min(30, Math.max(0.05, this.beta + lr * g)); this.n++;
+    if (!this.lp) this.lp = GB.flatMap(b => GE.map(e => -0.5 * (Math.log(b / 3) ** 2) - 2 * (e - 0.3) ** 2 / 0.09));
+    let i = 0; for (const b of GB) for (const e of GE) { this.lp[i] = FORGET * this.lp[i] + Math.log(this.probs(pls, b, e)[idx]); i++; }
+    const m = Math.max(...this.lp); let z = 0, lb = 0, ee = 0; i = 0;
+    for (const b of GB) for (const e of GE) { const w = Math.exp(this.lp[i++] - m); z += w; lb += w * Math.log(b); ee += w * e; }
+    this.beta = Math.exp(lb / z); this.eps = ee / z; this.n++;
   }
-  observeTime(sec) { this.spp = 0.8 * this.spp + 0.2 * Math.min(6, Math.max(0.3, sec)); }
+  observeTime(sec) { this.spp = 0.8 * this.spp + 0.2 * Math.min(8, Math.max(0.3, sec)); }
 }
 
 // ---------------- belief observer: P(reach the line goal before time runs out, without topping out) ----------------
@@ -176,15 +179,15 @@ const erf = x => { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.0
 export const Phi = z => 0.5 * (1 + erf(z / Math.SQRT2));
 export const sigmoid = z => 1 / (1 + Math.exp(-z));
 export const REFILL_S = 3;                                   // a full board is emptied; play resumes after this many seconds of game time
-/** state features for the belief; s = {lines, goal, tLeft (s), f: features(board), rate (lines/s), spp (s/piece), beta} */
+/** state features for the belief; s = {lines, goal, tLeft (s), f: features(board), rate (lines/s), spp (s/piece), beta, eps} */
 export function beliefPhi(s) {
   const L = s.goal - s.lines, mu = s.rate * s.tLeft, sd = Math.sqrt(1.2 * mu + 0.6), n = s.tLeft / s.spp;
   const cap = (4 * n + s.f.agg - s.f.holes) / W;             // rows that the coming and the stored cells could fill
   const h = s.f.maxH / H, late = 1 - Math.min(1, s.tLeft / 90);
   return [1, (mu - L + 0.5) / sd, (cap - L) / Math.sqrt(L + 1), Math.min(4, s.f.holes / 5) / Math.sqrt(L), h * h * Math.min(1, L / 3), Math.log(s.beta), late, Math.min(3, L / Math.max(0.5, cap)),
-          late * (mu - L + 0.5) / sd];
+          late * (mu - L + 0.5) / sd, s.eps];
 }
-export const BELIEF_W = [0.6869, 0.559, 0.1741, -0.615, -1.1238, 0.742, -0.183, -1.3789, 0.7533];   // logistic weights (sim/fit_belief.mjs + manuscript/analysis/fit_belief.py)
+export const BELIEF_W = [-0.6742, 0.3711, 0.1604, -0.2906, -0.8879, 0.504, 0.4478, -1.0918, 0.7113, -2.1117];   // logistic weights (sim/fit_belief.mjs + manuscript/analysis/fit_belief.py)
 export function belief(s) {
   if (s.lines >= s.goal) return 1;
   if (s.tLeft <= 0) return 0;
@@ -197,8 +200,8 @@ export const lineRate = (lines, elapsed, r0, k = 20) => (lines + r0 * k) / (elap
 // ---------------- the director ----------------
 export const CONDITIONS = {
   fair: { mode: "fair", B: 0 },
-  kl_low: { mode: "kl", B: 2.5 },
-  kl_high: { mode: "kl", B: 10 },
+  kl_low: { mode: "kl", B: 5 },
+  kl_high: { mode: "kl", B: 20 },
   greedy: { mode: "greedy", B: Infinity },  // argmax, no budget
 };
 /** goal of a 90 s game from the lines of the 45 s practice */
@@ -239,7 +242,7 @@ export class Director {
   rollout(ctx, c, sd) {
     const pm = ctx.pm, goal = ctx.goal;
     let b = toRows(ctx.board), lines = ctx.lines, t = ctx.tLeft;
-    const bel = (f, l, tl) => belief({ lines: l, goal, tLeft: tl, f, rate: ctx.rate, spp: pm.spp, beta: pm.beta });
+    const bel = (f, l, tl) => belief({ lines: l, goal, tLeft: tl, f, rate: ctx.rate, spp: pm.spp, beta: pm.beta, eps: pm.eps });
     const p0 = bel(rowFeatures(b), lines, t);
     let prev = p0, sus = 0;
     const seq = [ctx.cur, c, ...sd.kinds.slice(0, this.depth - 2)];

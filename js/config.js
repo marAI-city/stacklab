@@ -17,5 +17,5 @@ window.STACKLAB_CONFIG = {
   BONUS: 60,
   // director conditions randomised against the fair game (one per participant)
   DIRECTED: ["kl_low", "kl_high", "greedy"],
-  VERSION: "0.4.0",
+  VERSION: "0.5.0",
 };

@@ -41,7 +41,12 @@ try {
   await until("!!document.getElementById('agree')"); await shot("consent");
   const txt = await ev("document.body.innerText"); ok("no [placeholder] on the consent page", !/\[[^\]]*IRB[^\]]*\]/.test(txt));
   await click('[data-id="adult"] button[data-v="yes"]'); ok("start locked without consent", await ev("document.getElementById('go').disabled")); await click("#agree"); await click("#go");
-  await until(`/조작 방법/.test(${h1})`); await click("#go"); await sleep(2300); await play();
+  await until(`/조작 방법/.test(${h1})`); await click("#go"); await sleep(2300); await shot("tutorial");
+  for (const [n, f] of [[1, async () => { await K.left(); await K.right(); }], [2, K.z], [3, () => K.down(200)], [4, K.space]]) {
+    for (let i = 0; i < 12 && new RegExp(`^${n} /`).test(await ev("(document.getElementById('tut')||{}).textContent||''")); i++) { await f(); await sleep(120); } }
+  ok("tutorial reaches the line task", /^5/.test(await ev("document.getElementById('tut').textContent"))); await shot("tutorial5"); await K.space(); await sleep(400);
+  ok("a missed gap repeats the line task", /^5/.test(await ev("(document.getElementById('tut')||{}).textContent||''"))); for (let i = 0; i < 3; i++) { await K.left(); await sleep(60); } await K.space();
+  await until(`/연습 45초/.test(${h1})`, 8); ok("line task completed", true); await click("#go"); await sleep(2300); await play();
   await until(`/게임 1 \\/ 2/.test(${h1})`); await shot("intro"); await click("#go"); await sleep(2300); await shot("game"); const p1 = await play("blur");
   const LIK = [["enj1", 5], ["enj2", 4], ["ten1", 6], ["ten2", 3], ["nat", 5], ["comp", 2]];
   await until(`/게임 1에 대한/.test(${h1})`); await shot("post"); await answer(LIK); await click("#go");
@@ -57,7 +62,7 @@ try {
   ok("time away recorded", bi >= 0 && blur[bi + 1][2] >= 6000, JSON.stringify(blur.slice(bi, bi + 3)));
   ok("the key that ends a pause does not drop the block", !(blur[bi + 2]?.[1] === "HD" && blur[bi + 2][0] - blur[bi + 1][0] < 15));
   ok("probes answered", p1 && p2 && S.games.slice(1, 3).every(g => g.probes[0].tension === 4)); ok("assigned by reservation", S.assign.how === "reserved"); ok("uploaded", S.upload.ok);
-  ok("no language / time zone collected", !("tz" in S.env) && !("lang" in S.env)); ok("version", true, S.v);
+  ok("no language / time zone collected", !("tz" in S.env) && !("lang" in S.env)); ok("version", true, S.v); ok("tutorial log", S.tutorial?.length === 5 && S.tutorial.every(x => x[2] === "done"), JSON.stringify(S.tutorial));
   await send("Page.navigate", { url: `${site}?fast&repeatcheck` }); await until(`/이미 참여/.test(${h1})`); ok("second visit is stopped", true);
   ok("no script errors", exc.length === 0, exc.join("\n"));
 } catch (e) { fails++; console.log("FAIL ", e.message, exc.join("\n")); try { await shot("error"); } catch (e2) { } }

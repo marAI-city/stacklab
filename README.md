@@ -10,8 +10,10 @@ At every spawn the director chooses the piece that enters the preview. Short Mon
 player model give the utility Q(c) of each candidate: realised suspense (sum of squared changes of the modelled chance to
 reach the line goal, a logistic model fitted to simulated games) plus a pull of that chance toward 0.6. The director samples
 from pi(c) ∝ exp(eta Q(c)); the cumulative KL(pi || uniform) never exceeds a budget B on any play-through, which bounds what
-any observer of the pieces can detect. Conditions: `kl_low` B=2.5, `kl_high` B=10, `greedy` (argmax, no budget), each
+any observer of the pieces can detect. Conditions: `kl_low` B=5, `kl_high` B=20, `greedy` (argmax, no budget), each
 against the fair game in random order. A full board is emptied and play resumes after 3 s, so every game lasts 90 s.
+The player model (skill and slip rate, estimated online) and the simulated players were revised after a five-person pilot; a guided key
+practice precedes the 45 s practice game.
 
 ## Files
 | path | what |
@@ -22,7 +24,7 @@ against the fair game in random order. A full board is emptied and play resumes 
 | `js/config.js` | **edit before the study**: phase (pilot/main), data endpoint, IRB number/contact, durations, conditions |
 | `js/engine.js` | generated browser bundle of core.js + game.js (`node tools/build.mjs`) |
 | `apps_script/` | Google Apps Script data receiver + setup steps |
-| `sim/` | simulations in the real engine (`engine_effect.mjs`, `fit_belief.mjs`; results `sweep_v040.json`) and the browser tests (`browser_test.mjs` bots, `human_path_test.mjs` real key events) |
+| `sim/` | simulations in the real engine (`engine_effect.mjs`, `fit_belief.mjs`; results `sweep_v050.json`) and the browser tests (`browser_test.mjs` bots, `human_path_test.mjs` real key events) |
 
 ## Test modes (URL flags)
 `?debug` director HUD · `?bot` auto-play and auto-answer · `?fast` short games · `?cond=kl_high&order=fair-first`

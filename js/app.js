@@ -63,11 +63,11 @@ const S = {
     coarse: matchMedia("(pointer: coarse)").matches, touch: "ontouchstart" in window },
   screens: [], consent: null, games: [], post: [], compare: {}, demo: {}, bonus: { offered: true, accepted: null },
 };
-const BOT_SKILLS = { novice: { beta: 0.6, spp: 2.2 }, casual: { beta: 1.5, spp: 1.6 }, expert: { beta: 6, spp: 1.0 } };   // as in sim/sim_director.mjs
+const BOT_SKILLS = { novice: { beta: 4, spp: 4.7, eps: 0.35 }, casual: { beta: 3, spp: 1.5, eps: 0.3 }, skilled: { beta: 6, spp: 1.8, eps: 0.15 } };   // as in sim/bot.mjs
 if (BOT) S.botSkill = BOT_SKILLS[URLQ.get("skill")] ? URLQ.get("skill") : Object.keys(BOT_SKILLS)[Math.floor(Math.random() * 3)];
 const BOTP = BOT_SKILLS[S.botSkill];
 const mark = name => S.screens.push([name, now()]);
-const pm = new C.PlayerModel(1.0, 1.6);                     // player model carried across games (skill estimate)
+const pm = new C.PlayerModel();                     // player model carried across games (skill estimate)
 
 const FULL_RULE = `블록이 맨 위까지 쌓이면 판이 비워지고 <b>${C.REFILL_S}초 뒤에 이어집니다.</b> 그동안에도 시간은 흐르고, 지운 줄 수는 그대로입니다.`;
 
@@ -128,7 +128,7 @@ async function consent() {
     <h3>1. 연구 목적</h3>
     <p>블록 퍼즐 게임에서 블록이 나오는 방식이 플레이 경험(재미, 긴장, 공정하다는 느낌)에 어떤 영향을 주는지 알아보는 연구입니다.</p>
     <h3>2. 참여 절차</h3>
-    <ul><li>조작 연습 45초 → 게임 90초 × 2판 → 각 게임 뒤 짧은 질문 → 두 게임 비교 질문 → 배경 질문 (연령대, 게임 경험)</li>
+    <ul><li>조작 익히기 → 연습 45초 → 게임 90초 × 2판 → 각 게임 뒤 짧은 질문 → 두 게임 비교 질문 → 배경 질문 (연령대, 게임 경험)</li>
     <li>게임마다 한 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다 (몇 초).</li>
     <li>마지막에 원하시면 60초 한 판을 더 할 수 있습니다 (선택).</li></ul>
     <h3>3. 수집하는 정보</h3>
@@ -178,7 +178,15 @@ async function howto() {
    <tr><td><kbd>Space</kbd></td><td>바로 떨어뜨리기</td></tr>
   </table>
   <p class="muted">오른쪽 위에는 다음에 나올 블록이 보입니다. 게임 중에도 오른쪽에 조작 방법이 계속 표시됩니다.</p>
-  <p>먼저 <b>45초 동안 연습</b>해 보세요. 연습 결과로 본 게임의 목표가 정해집니다.</p>
+  <p>먼저 <b>키를 하나씩 눌러 보며 익힌 뒤</b>, 45초 동안 연습합니다. 연습 결과로 본 게임의 목표가 정해집니다.</p>
+  <div class="row"><button class="btn" id="go">조작 익히기</button></div></div>`);
+  const go = document.getElementById("go"); if (BOT) setTimeout(() => go.click(), 100); await waitClick(go);
+}
+
+async function practiceIntro() {
+  mark("practiceIntro");
+  show(`<div class="card"><h1>연습 45초</h1><p>이제 블록이 저절로 떨어집니다. <b>빈틈없이 쌓아 줄을 최대한 많이 지워 보세요.</b></p>
+  <p>빨리 떨어뜨리는 것보다 알맞은 자리에 놓는 것이 중요합니다.</p>
   <div class="row"><button class="btn" id="go">연습 시작</button></div></div>`);
   const go = document.getElementById("go"); if (BOT) setTimeout(() => go.click(), 100); await waitClick(go);
 }
@@ -246,15 +254,18 @@ function drawNext(cv, k) {
 }
 
 /** play one game; resolves with the Game object when it has ended */
-function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
+// guided key practice: no gravity, no clock; each step needs the action itself (a skip button appears after 25 s in a step)
+const TUT = [["<kbd>←</kbd> <kbd>→</kbd> 로 블록을 움직여 보세요", ["L", "R"], 4], ["<kbd>↑</kbd> 로 블록을 돌려 보세요", ["CW", "CCW"], 2],
+  ["<kbd>↓</kbd> 를 <b>누르고 있으면</b> 빨리 내려갑니다", ["SD+"], 1], ["<kbd>Space</kbd> 를 누르면 바로 떨어집니다", ["HD"], 1], ["블록을 <b>왼쪽 빈칸</b>에 넣어 줄을 지워 보세요"]];
+function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit, tutorial }) {
   return new Promise(resolve => {
     const s = cellPx();
     show(`<div class="stage">
-      <div><div class="boardwrap"><canvas id="board" width="${C.W * s}" height="${C.H * s}"></canvas><div id="ov"></div></div>
+      <div><div class="boardwrap"><canvas id="board" width="${C.W * s}" height="${C.H * s}"></canvas><div id="ov"></div>${tutorial ? '<div id="tut"></div>' : ""}</div>
         <div class="touch" id="touch"><button data-a="L">◀</button><button data-a="R">▶</button><button data-a="CW">⟳</button><button data-a="SD">▼</button><button data-a="HD">⤓</button></div>
         <div class="help-m">◀ ▶ 이동 · ⟳ 회전 · ▼ 빨리 내리기 · ⤓ 바로 떨어뜨리기</div></div>
       <div class="side">
-        <div class="panel"><div class="t">${label}</div><div class="v" id="tleft">${dur}초</div><div class="bar time"><i id="tbar"></i></div></div>
+        <div class="panel"><div class="t">${label}</div><div class="v" id="tleft">${tutorial ? "" : dur + "초"}</div><div class="bar time"><i id="tbar"></i></div></div>
         <div class="panel"><div class="t">${practice ? "지운 줄" : "목표"}</div><div class="v" id="lines">0${practice ? "" : " / " + goal}</div>${practice ? "" : '<div class="bar"><i id="lbar"></i></div>'}</div>
         <div class="panel"><div class="t">다음 블록</div><canvas id="next" width="90" height="54"></canvas></div>
         <div class="panel help"><div class="t">조작 방법</div>
@@ -265,7 +276,8 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
     const cv = document.getElementById("board"), nx = document.getElementById("next"), ov = document.getElementById("ov");
     const elT = document.getElementById("tleft"), elTb = document.getElementById("tbar"), elL = document.getElementById("lines"), elLb = document.getElementById("lbar");
     const dbg = document.getElementById("dbg");
-    const g = new Game({ cond, duration: dur, goal, seed: seed32(), r0, pm, label });
+    const g = new Game({ cond, duration: dur, goal, seed: seed32(), r0, pm: tutorial ? new C.PlayerModel() : pm, label });
+    const tut = tutorial ? { step: -1, from: 0, t0: 0, n: 0, log: [] } : null;
     // probe time: one random moment in [35, 55] s of a 90 s game (same fractions for other durations)
     const probeT = [];
     if (nProbes > 0) probeT.push(dur * (35 + 20 * Math.random()) / 90);
@@ -325,6 +337,28 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
     });
     const qb = document.getElementById("quit"); if (qb) qb.addEventListener("click", () => { if (!g.over) g.finish("quit"); });
 
+    // ---- guided key practice ----
+    const lineTask = () => {                                   // two bottom rows with a gap at the left, and the square block
+      const b = C.newBoard(); for (let y = C.ROWS - 2; y < C.ROWS; y++) for (let x = 2; x < C.W; x++) b[y * C.W + x] = 1;
+      g.board = b; g.cur = null; g.spawn(1); tut.n = g.pieces.length;
+    };
+    const tutNext = skipped => {
+      if (tut.step >= 0) tut.log.push([tut.step, Math.round(now() - tut.t0), skipped ? "skip" : "done"]);
+      tut.step++; tut.from = g.events.length; tut.t0 = now();
+      if (tut.step >= TUT.length) { S.tutorial = tut.log; g.finish("tutorial"); return; }
+      document.getElementById("tut").innerHTML = `<div class="muted">${tut.step + 1} / ${TUT.length}</div><div class="q">${TUT[tut.step][0]}</div><button class="btn ghost" id="tskip" style="display:none">건너뛰기</button>`;
+      document.getElementById("tskip").addEventListener("click", e => { e.target.blur(); tutNext(true); });
+      if (tut.step === TUT.length - 1) lineTask();
+    };
+    const tutFrame = () => {
+      if (tut.step < 0) tutNext();
+      if (!g.soft) g.fallT = g.gt();                           // blocks hang still until a key moves them
+      const [, keys, n] = TUT[tut.step];
+      if (keys) { if (!g.soft && g.events.slice(tut.from).filter(e => keys.includes(e[1])).length >= n) tutNext(); }
+      else if (g.lines > 0) tutNext(); else if (g.pieces.length !== tut.n) lineTask();
+      if (!g.over && now() - tut.t0 > 25000) document.getElementById("tskip").style.display = "";
+    };
+
     // ---- loop ----
     const frame = () => {
       const t = performance.now();
@@ -334,26 +368,27 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
         if (g.gt() >= botAt) {
           const pls = C.placements(g.board, g.cur.k);
           if (pls.length) {                                  // same inputs as a player: rotate, shift, drop
-            const q = pls[new C.PlayerModel(BOTP.beta).pick(pls, Math.random())];
+            const q = pls[new C.PlayerModel(BOTP.beta, BOTP.spp, BOTP.eps).pick(pls, Math.random())];
             for (let k = 0; k < 4 && g.cur.r !== q.r; k++) g.rotate(1);
             for (let k = 0; k < C.W && g.cur.x !== q.x; k++) g.move(Math.sign(q.x - g.cur.x));
           }
           g.hardDrop();
         }
       }
+      if (tut && !g.over && !g.paused) tutFrame();
       g.update();
       if (!g.over && !g.paused && probeT.length && g.elapsed() >= probeT[0] && g.cur) { probeT.shift(); probe(); }
       drawBoard(g, cv, s); drawNext(nx, g.over ? null : g.next);
-      const tl = g.tLeft(); elT.textContent = `${Math.ceil(tl)}초`; elTb.style.width = `${(100 * tl) / dur}%`;
+      const tl = g.tLeft(); elT.textContent = tut ? `${Math.min(TUT.length, tut.step + 1)} / ${TUT.length}` : `${Math.ceil(tl)}초`; elTb.style.width = `${(100 * tl) / dur}%`;
       elL.textContent = practice ? `${g.lines}` : `${g.lines} / ${goal}`; if (elLb) elLb.style.width = `${Math.min(100, (100 * g.lines) / goal)}%`;
       if (dbg) { const d = g.decisions[g.decisions.length - 1] || {}; dbg.textContent = `cond ${cond}  B ${C.CONDITIONS[cond].B}\nspent ${d.spent}  kl ${d.kl}  eta ${d.eta}\np ${g.beliefNow().toFixed(3)}  beta ${pm.beta.toFixed(2)}  spp ${pm.spp.toFixed(2)}\npi ${(d.pi || []).map(x => x.toFixed(2)).join(" ")}`; }
       if (g.over && !ended) {
         ended = true; held = null;
-        const r = g.result, msg = r.why === "quit" ? "그만하기" : "시간 종료";
-        setOv(`<div class="in"><div class="q">${msg}</div><p>${practice ? `지운 줄: <b>${r.lines}</b>` : `지운 줄: <b>${r.lines}</b> / 목표 ${goal}` + (r.success ? " · 목표 달성!" : "")}</p></div>`);
+        const r = g.result, msg = r.why === "quit" ? "그만하기" : tut ? "잘하셨습니다!" : "시간 종료"; if (tut) document.getElementById("tut").remove();
+        setOv(`<div class="in"><div class="q">${msg}</div><p>${tut ? "" : practice ? `지운 줄: <b>${r.lines}</b>` : `지운 줄: <b>${r.lines}</b> / 목표 ${goal}` + (r.success ? " · 목표 달성!" : "")}</p></div>`);
         window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
         window.removeEventListener("blur", onBlur); document.removeEventListener("visibilitychange", onVis);
-        setTimeout(() => { cancelAnimationFrame(raf); resolve(g); }, BOT ? 300 : 2200);
+        setTimeout(() => { cancelAnimationFrame(raf); resolve(g); }, BOT ? 300 : tut ? 1000 : 2200);
         return;
       }
       raf = requestAnimationFrame(frame);
@@ -503,6 +538,8 @@ async function main() {
   await repeatGate();
   await consent();
   await howto();
+  if (!BOT) { mark("tutorial"); await playGame({ label: "조작 익히기", cond: "fair", dur: 1e6, goal: 99, r0: 0.08, nProbes: 0, practice: true, tutorial: true }); }
+  await practiceIntro();
   const assigned = assign();                                 // in the background while the participant practises
   mark("practice");
   const pr = await playGame({ label: "연습", cond: "fair", dur: DUR("PRACTICE"), goal: 99, r0: 0.08, nProbes: 0, practice: true });

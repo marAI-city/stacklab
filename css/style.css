@@ -69,3 +69,6 @@ canvas#next { display: block; margin: 4px auto 0; }
 .help-m { display: none; text-align: center; font-size: .8rem; color: var(--ink2); margin-top: 6px; }
 @media (pointer: coarse) { .panel.help { display: none; } .help-m { display: block; } }
 #dbg { position: fixed; right: 6px; bottom: 6px; font: 11px/1.35 ui-monospace, Consolas, monospace; background: rgba(0,0,0,.75); color: #cfe; padding: 6px 8px; border-radius: 6px; white-space: pre; z-index: 9; }
+#tut { position: absolute; left: 8px; right: 8px; top: 34%; background: #fff; border-radius: 12px; padding: 12px 10px; text-align: center; box-shadow: 0 4px 18px rgba(0, 0, 0, .3); }
+#tut .q { margin: 4px 0; }
+#ov .overlay { z-index: 2; }

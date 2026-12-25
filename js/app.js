@@ -58,7 +58,7 @@ const S = {
   directed, order: ORDER, test: DEBUG || BOT || FAST,
   pool: DEBUG || BOT || FAST ? "test:" + (URLQ.get("run") || "default") : CONFIG.PHASE,   // sessions balanced together
   is_repeat: false, shared_browser: false, prior: null,
-  env: { ua: navigator.userAgent, lang: navigator.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  env: { ua: navigator.userAgent,
     sw: screen.width, sh: screen.height, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
     coarse: matchMedia("(pointer: coarse)").matches, touch: "ontouchstart" in window },
   screens: [], consent: null, games: [], post: [], compare: {}, demo: {}, bonus: { offered: true, accepted: null },
@@ -115,6 +115,7 @@ function bindAnswers(store, required, btn) {
   }, 150);
 }
 const waitClick = el => new Promise(r => el.addEventListener("click", r, { once: true }));
+const filled = v => !!v && !v.startsWith("[");               // config placeholders are not shown to participants
 const gameName = i => `게임 ${i + 1}`;
 
 // ---------------- screens ----------------
@@ -143,7 +144,7 @@ async function consent() {
     <h3>7. 설명드리지 않은 부분</h3>
     <p>연구의 세부 가설은 응답에 영향을 줄 수 있어 참여가 끝난 뒤 화면에서 설명드립니다.</p>
     <h3>8. 문의</h3>
-    <p>연구책임자: ${CONFIG.PI} (${CONFIG.AFFIL}), ${CONFIG.CONTACT}<br>연구 참여자 권리 문의: ${CONFIG.IRB_CONTACT}<br>IRB 번호: ${CONFIG.IRB_NO}</p>
+    <p>연구책임자: ${CONFIG.PI} (${CONFIG.AFFIL}), ${CONFIG.CONTACT}${filled(CONFIG.IRB_CONTACT) ? `<br>연구 참여자 권리 문의: ${CONFIG.IRB_CONTACT}` : ""}${filled(CONFIG.IRB_NO) ? `<br>IRB 번호: ${CONFIG.IRB_NO}` : ""}${CONFIG.PHASE === "pilot" ? "<br>현재 사전 점검(파일럿) 단계입니다." : ""}</p>
   </div>
   <div class="q">만 19세 이상이십니까?</div>
   ${choice("adult", [["yes", "예"], ["no", "아니오"]])}
@@ -281,16 +282,18 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
       [rec.tension, rec.tensionMs] = await ask("얼마나 긴장되나요?", "1 전혀", "5 매우");
       g.probes.push(rec);
       for (const n of ["3", "2", "1"]) { setOv(`<div class="in"><div class="muted">곧 이어집니다</div><div class="q" style="font-size:2rem">${n}</div></div>`); await sleep(BOT ? 60 : 1000); }
-      setOv(""); g.resume();
+      setOv(""); g.resume(); holdIfAway();
     }
     // ---- blur pause ----
     const onBlur = () => {
       if (g.over || g.paused || overlay) return;
       g.pause("blur"); g.blur.push(Math.round(g.gt())); held = null; g.setSoft(false);
       setOv(`<div class="in"><div class="q">일시 정지</div><p class="muted">클릭하거나 아무 키나 누르면 이어집니다.</p></div>`);
-      const go = e => { if (e) e.preventDefault(); window.removeEventListener("keydown", go, true); ov.removeEventListener("pointerdown", go); setOv(""); g.resume(); };
+      const go = e => { e.preventDefault(); e.stopPropagation(); window.removeEventListener("keydown", go, true); ov.removeEventListener("pointerdown", go); setOv(""); g.resume(); };
       setTimeout(() => { window.addEventListener("keydown", go, true); ov.addEventListener("pointerdown", go); }, 200);
     };
+    // the window may have lost focus during a countdown, when there is no running game to pause
+    const holdIfAway = () => { if (!BOT && (document.hidden || !document.hasFocus())) onBlur(); };
     const onVis = () => { if (document.hidden) onBlur(); };
     window.addEventListener("blur", onBlur); document.addEventListener("visibilitychange", onVis);
 
@@ -303,9 +306,11 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
       else if (down && a === "CCW") g.rotate(-1);
       else if (down && a === "HD") g.hardDrop();
     };
-    const KEYMAP = { ArrowLeft: "L", ArrowRight: "R", ArrowDown: "SD", ArrowUp: "CW", x: "CW", X: "CW", z: "CCW", Z: "CCW", " ": "HD", Spacebar: "HD" };
-    const kd = e => { const a = KEYMAP[e.key]; if (!a) return; e.preventDefault(); if (e.repeat && a !== "SD") return; act(a, true); };
-    const ku = e => { const a = KEYMAP[e.key]; if (!a) return; e.preventDefault(); act(a, false); };
+    // physical keys: in Korean input mode or with other layouts e.key is not "x" / "z"
+    const KEYMAP = { ArrowLeft: "L", ArrowRight: "R", ArrowDown: "SD", ArrowUp: "CW", KeyX: "CW", KeyZ: "CCW", Space: "HD" };
+    const keyAct = e => (e.ctrlKey || e.altKey || e.metaKey ? undefined : KEYMAP[e.code]);
+    const kd = e => { const a = keyAct(e); if (!a) return; e.preventDefault(); if (e.repeat && a !== "SD") return; act(a, true); };
+    const ku = e => { const a = KEYMAP[e.code]; if (!a) return; e.preventDefault(); act(a, false); };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku);
     document.querySelectorAll("#touch button").forEach(b => {
       const a = b.dataset.a;
@@ -350,7 +355,7 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
     // countdown, then start
     (async () => {
       for (const n of ["3", "2", "1"]) { setOv(`<div class="in"><div class="q" style="font-size:2rem">${n}</div></div>`); await sleep(BOT ? 60 : 650); }
-      setOv(""); g.start(); raf = requestAnimationFrame(frame);
+      setOv(""); g.start(); holdIfAway(); raf = requestAnimationFrame(frame);
     })();
   });
 }
@@ -370,19 +375,24 @@ async function postGame(idx) {
 async function compare() {
   mark("compare");
   const two = [["1", "게임 1"], ["2", "게임 2"]];
+  // preference first and alone, so that it is not answered with the "adjusted game" question in view
   show(`<div class="card"><h1>두 게임 비교</h1>
     <div class="q">더 재미있었던 게임은?</div>${choice("fun", two)}
+    <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
+  const go1 = document.getElementById("go"); bindAnswers(S.compare, ["fun"], go1); await waitClick(go1);
+  mark("compare2");
+  show(`<div class="card"><h1>두 게임 비교</h1>
     <div class="q">두 게임 중 하나는 블록이 플레이어의 상황에 맞춰 <u>일부러 조절</u>되었습니다. 어느 게임이었을까요?</div>
     ${choice("rig", [["1s", "게임 1 (확실)"], ["1g", "게임 1 (추측)"], ["2g", "게임 2 (추측)"], ["2s", "게임 2 (확실)"]])}
-    <div class="q">조작되었다고 고른 게임은 나에게 어느 쪽이었다고 느끼나요?</div>
+    <div class="q">조절되었다고 고른 게임은 나에게 어느 쪽이었다고 느끼나요?</div>
     ${choice("rigDir", [["help", "나에게 유리하게 도움"], ["hinder", "나에게 불리하게 방해"], ["unsure", "잘 모르겠음"]])}
     <div class="q">그렇게 느낀 가장 큰 이유는 무엇인가요?</div>
     ${choice("rigWhy", [["timely", "필요한 블록이 제때 잘 나옴"], ["missing", "특정 블록이 유독 안 나옴"], ["pattern", "블록 순서가 인위적임"], ["hunch", "특별한 근거 없이 느낌·추측"], ["other", "기타 (아래에 적기)"]])}
     <input type="text" id="whyOther" maxlength="200" placeholder="기타 이유 (선택)">
-    <div class="q">두 게임에서 다르게 느낀 점이 있으면 적어 주세요 (선택)</div><textarea id="free" maxlength="1000"></textarea>
+    <div class="q">두 게임에서 다르게 느낀 점이 있으면 적어 주세요 (선택)</div><textarea id="free" maxlength="1000" placeholder="이름, 연락처 같은 개인정보는 적지 말아 주세요"></textarea>
     <div class="row"><button class="btn" id="go" disabled>다음</button></div></div>`);
   const go = document.getElementById("go");
-  bindAnswers(S.compare, ["fun", "rig", "rigDir", "rigWhy"], go); await waitClick(go);
+  bindAnswers(S.compare, ["rig", "rigDir", "rigWhy"], go); await waitClick(go);
   S.compare.whyOther = document.getElementById("whyOther").value.trim();
   S.compare.free = document.getElementById("free").value.trim();
 }
@@ -401,7 +411,8 @@ async function bonusOffer() {
   mark("bonus");
   show(`<div class="card"><h1>한 판 더? (선택)</h1>
     <p>원하시면 <b>60초</b> 한 판을 더 할 수 있습니다. 하지 않으셔도 전혀 상관없고, 도중에 <b>그만하기</b> 버튼으로 언제든 끝낼 수 있습니다.</p>
-    <div class="row"><button class="btn" id="yes">한 판 더 하기</button><button class="btn ghost" id="no">여기서 마치기</button></div></div>`);
+    <p><b>아직 창을 닫지 말아 주세요.</b> 여기서 마치기를 누르거나 추가 게임이 끝나면 응답이 제출되고 참여 코드가 나옵니다.</p>
+    <div class="row"><button class="btn ghost" id="yes">한 판 더 하기</button><button class="btn ghost" id="no">여기서 마치기</button></div></div>`);
   const t0 = now();
   const yes = document.getElementById("yes"), no = document.getElementById("no");
   if (BOT) setTimeout(() => (Math.random() < 0.5 ? yes : no).click(), 100);
@@ -412,6 +423,7 @@ async function bonusOffer() {
 
 // ---------------- upload ----------------
 async function upload() {
+  const clearPending = () => { try { localStorage.removeItem("stacklab_pending_" + S.pid); } catch (e) { /* storage disabled */ } };
   const body = JSON.stringify(S);
   try { localStorage.setItem("stacklab_pending_" + S.pid, body); } catch (e) { /* storage full or disabled */ }
   if (!ENDPOINT) return { ok: false, why: "no-endpoint" };
@@ -419,10 +431,10 @@ async function upload() {
     try {
       const r = await fetch(ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body });
       const j = await r.json().catch(() => ({}));
-      if (r.ok && j.ok) { localStorage.removeItem("stacklab_pending_" + S.pid); return { ok: true }; }
+      if (r.ok && j.ok) { clearPending(); return { ok: true }; }
     } catch (e) {
       try { await fetch(ENDPOINT, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body });
-        localStorage.removeItem("stacklab_pending_" + S.pid); return { ok: true, opaque: true }; } catch (e2) { /* retry */ }
+        clearPending(); return { ok: true, opaque: true }; } catch (e2) { /* retry */ }
     }
     await sleep(1500);
   }
@@ -440,16 +452,19 @@ async function finish() {
   mark("submit");
   S.finished = new Date().toISOString();
   show(`<div class="card"><h1>제출 중…</h1><p class="muted">잠시만 기다려 주세요.</p></div>`);
+  const hold = e => { e.preventDefault(); e.returnValue = ""; };   // "leave page?" while the answers are being sent
+  if (!BOT) window.addEventListener("beforeunload", hold);
   const res = await upload(); S.upload = res;
+  window.removeEventListener("beforeunload", hold);
   const dirIdx = ORDER.indexOf(directed);
   const dl = `<button class="btn ghost" id="dl">응답 파일 저장</button>`;
   show(`<div class="card"><h1>참여해 주셔서 감사합니다!</h1>
-    ${res.ok ? "<p>응답이 안전하게 제출되었습니다.</p>" : `<p style="color:var(--warn)">응답을 서버로 보내지 못했습니다${res.why === "no-endpoint" ? " (시험 모드)" : ""}. 아래 버튼으로 파일을 저장해 실험 진행자에게 전달해 주세요.</p>`}
+    ${res.ok ? "<p>응답이 안전하게 제출되었습니다. 아래 설명을 읽으신 뒤 창을 닫으셔도 됩니다.</p>" : `<p style="color:var(--warn)">응답을 서버로 보내지 못했습니다${res.why === "no-endpoint" ? " (시험 모드)" : ""}. 아래 버튼으로 파일을 저장해 실험 진행자에게 전달해 주세요.</p>`}
     <p>참여 코드: <span class="code">${S.code}</span></p>
     <p class="muted">자료 삭제를 원하시면 이 코드를 연구자에게 알려 주세요.</p>
     <h2>연구에 대한 설명</h2>
     <p>이 연구는 게임이 플레이어의 상황을 보고 <b>다음 블록을 고르는 확률을 살짝 조절</b>하는 'AI 감독'을 다룹니다. 두 게임 중 하나는 공정한 무작위로, 다른 하나는 AI 감독이 조절한 블록으로 진행되었습니다.
-    <b>${gameName(dirIdx)}</b>가 조절된 게임이었습니다. 조절의 정도는 참여자마다 다르게 무작위로 정해졌으며, 사람들이 이런 조절을 얼마나 알아차리는지, 그리고 재미와 긴장에 어떤 영향을 주는지 알아보려는 것입니다.</p>
+    <b>${gameName(dirIdx)}</b>${dirIdx === 0 ? "이" : "가"} 조절된 게임이었습니다. 조절의 정도는 참여자마다 다르게 무작위로 정해졌으며, 사람들이 이런 조절을 얼마나 알아차리는지, 그리고 재미와 긴장에 어떤 영향을 주는지 알아보려는 것입니다.</p>
     <p>아직 참여하지 않은 분들의 응답에 영향을 주지 않도록, 연구 내용을 다른 분께 미리 알리지 말아 주세요.</p>
     <div class="row">${res.ok && !S.test ? "" : dl}</div>
     ${DEBUG || BOT ? `<pre id="out" style="white-space:pre-wrap;font-size:11px;max-height:300px;overflow:auto">${JSON.stringify({ summary: summary() }, null, 1)}</pre>` : ""}</div>`);

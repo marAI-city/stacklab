@@ -43,3 +43,9 @@
 14. Live test v0.3.0: 36 full-length bot sessions (18 at a time) -> 6 per cell, 0 budget violations, probe in 61/72 games
     (50-70 s window: 68 % expected). `sim/engine_check.mjs`: real engine vs offline simulation; gravity makes slow bots top
     out earlier (novice 53 s instead of 76 s, fair success 0.06), so check real beginners in the pilot.
+15. v0.3.1 (2026-12-25), review before the human pilot. Fixed: soft drop jumped up to 16 rows when the key was pressed (first
+    step counted from the last gravity tick); QC2 could never trigger (event times exclude pauses; resume now logs the real
+    pause length); Z/X did not work in Korean input mode (now physical keys); the game could start or resume while the window
+    was not focused; the key that ends a pause also acted on the piece. Changed: preference question on its own page before the
+    manipulation question; neutral bonus buttons and "do not close yet" note; no language/time-zone collection; config
+    placeholders hidden. New `sim/human_path_test.mjs` (real key events, whole session). Receiver v4 (QC2, no formulas).

@@ -318,6 +318,7 @@ class Game {
   setSoft(on) {
     if (on === this.soft) return;
     if (on && !this.touch("SD")) return;
+    if (on) this.fallT = this.gt();                                 // fast fall starts now, not from the last slow gravity step
     this.soft = on; this.ev(on ? "SD+" : "SD-");
   }
   hardDrop() {
@@ -364,6 +365,7 @@ class Game {
     const t = this.gt(), c = this.cur;
     if (this.grounded()) {
       if (this.lockT === null) this.lockT = t;
+      this.fallT = t;                                               // a piece moved off a ledge falls at the normal speed
       if (t - this.lockT >= LOCK_MS) this.lock();
       return;
     }
@@ -378,7 +380,8 @@ class Game {
   ghostY() { const c = this.cur; return C.dropY(this.board, C.ROT[c.k][c.r], c.x, c.y); }
 
   pause(why) { if (this.paused || this.over) return; this.paused = true; this.pauseT0 = this.now(); this.ev("pause", why); }
-  resume() { if (!this.paused) return; this.pauseAcc += this.now() - this.pauseT0; this.paused = false; this.fallT = this.gt(); if (this.lockT !== null) this.lockT = this.gt(); this.ev("resume"); }
+  /** event times are game time (pauses excluded), so the real length of the pause is logged with the resume event */
+  resume() { if (!this.paused) return; const ms = this.now() - this.pauseT0; this.pauseAcc += ms; this.paused = false; this.fallT = this.gt(); if (this.lockT !== null) this.lockT = this.gt(); this.ev("resume", Math.max(1, Math.round(ms))); }
 
   finish(why) {
     if (this.over) return;

@@ -26,7 +26,7 @@ function doPost(e) {
     if (folder.getFilesByName(name).hasNext()) return out({ ok: true, duplicate: true });   // retries are idempotent
     folder.createFile(name, raw, MimeType.PLAIN_TEXT);
     if (sh.getLastRow() === 0) sh.appendRow(Object.keys(row));
-    sh.appendRow(Object.values(row).map(v => v === undefined || v === null ? "" : v));
+    sh.appendRow(Object.values(row).map(cellValue_));
     PropertiesService.getScriptProperties().deleteProperty("res_" + d.pid);   // reservation -> completed row
     SpreadsheetApp.flush();                                                   // visible to the next request before unlocking
     return out({ ok: true });
@@ -35,6 +35,12 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** text from the public site must never be read as a spreadsheet formula */
+function cellValue_(v) {
+  if (v === undefined || v === null) return "";
+  return typeof v === "string" && /^[=+\-@]/.test(v) ? "'" + v : v;
 }
 
 /** run once from the editor: authorises Drive/Sheets access and creates the summary spreadsheet in the folder */
@@ -72,7 +78,7 @@ function countCells_(pool) {
  */
 function doGet(e) {
   const q = (e && e.parameter) || {}, pool = String(q.pool || q.phase || "pilot").slice(0, 40);
-  if (!q.counts && !q.assign) return out({ ok: true, service: "stacklab", v: 3 });
+  if (!q.counts && !q.assign) return out({ ok: true, service: "stacklab", v: 4 });
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(30000);
@@ -112,7 +118,8 @@ function summarize(d) {
   };
   const KEYS = ["L", "R", "L!", "R!", "CW", "CCW", "rot!", "SD+", "HD"];
   const inputs = x => (x.events || []).filter(ev => KEYS.includes(ev[1])).length;
-  const blurSec = x => { let t = 0, t0 = null; for (const ev of (x.events || [])) { if (ev[1] === "pause" && ev[2] === "blur") t0 = ev[0]; else if (ev[1] === "resume" && t0 !== null) { t += ev[0] - t0; t0 = null; } } return Math.round(t) / 1000; };
+  // event times are game time (pauses excluded); the resume event carries the real length of the pause in ms (site v0.3.1+)
+  const blurSec = x => { let t = 0, t0 = null; for (const ev of (x.events || [])) { if (ev[1] === "pause" && ev[2] === "blur") t0 = ev[0]; else if (ev[1] === "resume" && t0 !== null) { t += +ev[2] || 0; t0 = null; } } return Math.round(t) / 1000; };
   main.forEach((x, i) => {
     const p = `g${i + 1}_`, res = x.result || {}, q = post[i] || {}, pr = (x.probes || [])[0] || {};
     Object.assign(r, {

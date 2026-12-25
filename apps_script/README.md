@@ -33,4 +33,10 @@ count as filled. Summary rows go to a new sheet `sessions_v3` with QC, repeat an
 Until this is done the site still works, but assignment only looks at completed sessions and summary rows use the old columns.
 A reservation holds only a random session id, the cell and an expiry time.
 
+## Updating to v4 (site v0.3.1)
+Fixes the time-away rule QC2: event times exclude pauses, so the old script always computed 0 s; the site now logs the real
+length of each pause. Text that starts with `=`, `+`, `-` or `@` is stored as text, never as a formula. Same steps as above; the
+/exec URL then shows `"v":4`. Until then everything is stored correctly, but the qc2, qc_ok and blur columns of the sheet
+ignore time away (the analysis script computes them from the JSON files).
+
 Local test of this script without Google: `node sim/receiver_emulator.mjs stress`.

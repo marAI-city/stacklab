@@ -6,15 +6,12 @@ AI director, plus an optional 60 s bonus game. Researcher: Ahyun Lee, Assistant 
 Intelligence Media Engineering, Hanbat National University (ahyun@hanbat.ac.kr).
 
 ## Method in one paragraph
-At every spawn the director chooses the piece that enters the preview. It estimates, by short Monte-Carlo rollouts
-with an online-fitted player model (Boltzmann over a linear placement heuristic; skill = inverse temperature),
-the experience utility Q(c) of each candidate piece: realised suspense (sum of squared changes of the belief
-P(reach the line goal in time)) plus a pull of that belief toward 0.6. It samples from pi(c) ∝ pi0(c) exp(eta Q(c)) and caps the
-cumulative KL(pi || pi0) at a budget B on every play-through. By the chain rule and Pinsker's inequality, no test on
-the piece sequence (by the player or an auditor) separates directed from fair play with advantage above sqrt(B/2).
-
-Conditions (one per participant, against fair, order randomised): `kl_low` B=0.3, `kl_high` B=2.5,
-`greedy` (argmax, no budget).
+At every spawn the director chooses the piece that enters the preview. Short Monte-Carlo rollouts with an online-fitted
+player model give the utility Q(c) of each candidate: realised suspense (sum of squared changes of the modelled chance to
+reach the line goal, a logistic model fitted to simulated games) plus a pull of that chance toward 0.6. The director samples
+from pi(c) ∝ exp(eta Q(c)); the cumulative KL(pi || uniform) never exceeds a budget B on any play-through, which bounds what
+any observer of the pieces can detect. Conditions: `kl_low` B=2.5, `kl_high` B=10, `greedy` (argmax, no budget), each
+against the fair game in random order. A full board is emptied and play resumes after 3 s, so every game lasts 90 s.
 
 ## Files
 | path | what |
@@ -25,7 +22,7 @@ Conditions (one per participant, against fair, order randomised): `kl_low` B=0.3
 | `js/config.js` | **edit before the study**: phase (pilot/main), data endpoint, IRB number/contact, durations, conditions |
 | `js/engine.js` | generated browser bundle of core.js + game.js (`node tools/build.mjs`) |
 | `apps_script/` | Google Apps Script data receiver + setup steps |
-| `sim/` | node simulations (`sim_director.mjs`) and the browser tests (`browser_test.mjs` bots, `human_path_test.mjs` real key events) |
+| `sim/` | simulations in the real engine (`engine_effect.mjs`, `fit_belief.mjs`; results `sweep_v040.json`) and the browser tests (`browser_test.mjs` bots, `human_path_test.mjs` real key events) |
 
 ## Test modes (URL flags)
 `?debug` director HUD · `?bot` auto-play and auto-answer · `?fast` short games · `?cond=kl_high&order=fair-first`

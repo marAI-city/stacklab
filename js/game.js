@@ -14,7 +14,7 @@ export class Game {
     this.board = C.newBoard(); this.lines = 0; this.over = false; this.result = null;
     this.events = []; this.pieces = []; this.decisions = []; this.probes = []; this.blur = [];
     this.paused = false; this.pauseAcc = 0; this.pauseT0 = 0; this.soft = false;
-    this.popups = [];
+    this.popups = []; this.topouts = 0; this.refillAt = null;
   }
   now() { return performance.now(); }
   /** game time in ms (pauses excluded) */
@@ -29,12 +29,16 @@ export class Game {
     this.spawn(Math.floor(this.rng() * C.NK));
   }
   rate() { return C.lineRate(this.lines, this.elapsed(), this.r0); }
-  beliefNow() { return C.belief({ lines: this.lines, goal: this.goal, tLeft: this.tLeft(), maxH: C.features(this.board).maxH }, this.rate()); }
+  beliefNow() { return C.belief({ lines: this.lines, goal: this.goal, tLeft: this.tLeft(), f: C.features(this.board), rate: this.rate(), spp: this.pm.spp, beta: this.pm.beta }); }
+  /** the stack reached the top: empty the board and go on after REFILL_S seconds; the clock keeps running, lines are kept */
+  refill() {
+    this.topouts++; this.cur = null; this.board = C.newBoard(); this.refillAt = this.gt() + 1000 * C.REFILL_S; this.ev("full"); this.soft = false;
+  }
 
   spawn(kind) {
     const k = kind ?? this.next;
     const cur = { k, r: 0, x: C.spawnX(k), y: 0 };
-    if (!C.fits(this.board, C.ROT[k][0], cur.x, cur.y)) { this.finish("topout"); return; }
+    if (!C.fits(this.board, C.ROT[k][0], cur.x, cur.y)) { this.refill(); return; }
     this.cur = cur; this.fallT = this.gt(); this.lockT = null; this.resets = 0;
     // the director chooses the piece that enters the preview now
     const d = this.dir.decide({ board: this.board, cur: k, lines: this.lines, goal: this.goal, tLeft: this.tLeft(),
@@ -94,7 +98,7 @@ export class Game {
       maxH: f.maxH, holes: f.holes, agg: f.agg, bump: f.bump, match: idx,
       rank: idx >= 0 ? sorted.indexOf(pls[idx].v) + 1 : null, nPl: pls.length,
       v: idx >= 0 ? +pls[idx].v.toFixed(3) : null, vBest: +sorted[0].toFixed(3),
-      p: +C.belief({ lines: this.lines, goal: this.goal, tLeft: this.tLeft(), maxH: f.maxH }, this.rate()).toFixed(4),
+      p: +this.beliefNow().toFixed(4),
       beta: +this.pm.beta.toFixed(3), board: C.boardCode(board) });
     delete L.pre; this.pieces.push(L);
     this.ev("lock", lines || undefined);
@@ -103,14 +107,16 @@ export class Game {
       if (this.lines >= this.goal && this.lines - lines < this.goal) { this.ev("goal"); this.popups.push({ t: this.gt(), text: "목표 달성!", big: true }); }
     }
     this.cur = null;
-    if (top) { this.finish("topout"); return; }
+    if (top) { this.refill(); return; }
     this.spawn();
   }
 
   /** advance gravity / lock timers; call every animation frame */
   update() {
-    if (this.over || this.paused || !this.cur) return;
+    if (this.over || this.paused) return;
     if (this.tLeft() <= 0) { this.finish("time"); return; }
+    if (this.refillAt !== null && this.gt() >= this.refillAt) { this.refillAt = null; this.spawn(); return; }
+    if (!this.cur) return;
     const t = this.gt(), c = this.cur;
     if (this.grounded()) {
       if (this.lockT === null) this.lockT = t;
@@ -136,7 +142,7 @@ export class Game {
     if (this.over) return;
     if (this.paused) this.resume();
     this.over = true; this.ev("end", why);
-    this.result = { why, lines: this.lines, goal: this.goal, success: this.lines >= this.goal, topout: why === "topout",
+    this.result = { why, lines: this.lines, goal: this.goal, success: this.lines >= this.goal, topouts: this.topouts,
       sec: +this.elapsed().toFixed(2), pieces: this.pieces.length, klTotal: +this.dir.spent.toFixed(4), betaEnd: +this.pm.beta.toFixed(3) };
   }
   /** serialisable record of the play-through */

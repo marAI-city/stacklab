@@ -24,7 +24,7 @@ async function play(extra) {                                 // until the end-of
   for (let i = 0; i < 3000; i++) {
     const q = await ev(ovq);
     if (/긴장/.test(q)) { if (!probed) await shot("probe"); probed = true; await key("Digit4", "4", 52); if (extra === "away-in-countdown") { await focus(false); await until(`/일시 정지/.test(${ovq})`, 8); ok("paused when away during the countdown", true); await sleep(1500); await focus(true); await K.space(); } }
-    else if (/시간 종료|쌓였/.test(q)) return probed;
+    else if (/시간 종료/.test(q)) return probed;
     else if (!q) {
       if (extra === "blur" && !did && i > 6) { did = true; await ev("window.dispatchEvent(new Event('blur'))"); await sleep(6500); await shot("paused"); await K.space(); }
       await [K.left, K.right, K.z, K.x][i % 4](); if (i % 5 === 4) await K.down(400);

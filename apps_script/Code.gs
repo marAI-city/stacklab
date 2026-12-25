@@ -7,7 +7,7 @@
  */
 const FOLDER_ID = "PUT_DRIVE_FOLDER_ID_HERE";
 const SHEET_FILE = "StackLab_sessions";
-const SHEET = "sessions_v3";   // v0.3+ (older rows stay in "sessions" / "sessions_v2")
+const SHEET = "sessions_v4";   // site v0.4+ (older rows stay in the earlier sheets)
 const MAX_BYTES = 5 * 1024 * 1024;
 const CELLS = ["kl_low", "kl_high", "greedy"].flatMap(d => [`${d}|fair-first`, `${d}|directed-first`]);
 const RESERVE_MIN = 20;        // a started session holds its cell for this long (a session takes about 7 min)
@@ -78,7 +78,7 @@ function countCells_(pool) {
  */
 function doGet(e) {
   const q = (e && e.parameter) || {}, pool = String(q.pool || q.phase || "pilot").slice(0, 40);
-  if (!q.counts && !q.assign) return out({ ok: true, service: "stacklab", v: 4 });
+  if (!q.counts && !q.assign) return out({ ok: true, service: "stacklab", v: 5 });
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(30000);
@@ -123,7 +123,7 @@ function summarize(d) {
   main.forEach((x, i) => {
     const p = `g${i + 1}_`, res = x.result || {}, q = post[i] || {}, pr = (x.probes || [])[0] || {};
     Object.assign(r, {
-      [p + "cond"]: x.cond, [p + "B"]: x.B, [p + "lines"]: res.lines, [p + "success"]: res.success, [p + "topout"]: res.topout,
+      [p + "cond"]: x.cond, [p + "B"]: x.B, [p + "lines"]: res.lines, [p + "success"]: res.success, [p + "topouts"]: res.topouts,
       [p + "sec"]: res.sec, [p + "pieces"]: res.pieces, [p + "kl"]: res.klTotal,
       [p + "enj1"]: q.enj1, [p + "enj2"]: q.enj2, [p + "ten1"]: q.ten1, [p + "ten2"]: q.ten2, [p + "nat"]: q.nat, [p + "comp"]: q.comp,
       [p + "probe_t"]: pr.sec, [p + "probe_tension"]: pr.tension, [p + "probe_p"]: pr.p, [p + "blur_s"]: blurSec(x), [p + "inputs"]: inputs(x),
@@ -138,7 +138,7 @@ function summarize(d) {
   });
   // quality control: same rules as manuscript/analysis/analyze_bot.py
   const LIK = ["enj1", "enj2", "ten1", "ten2", "nat", "comp"];
-  r.qc1 = main.some(x => inputs(x) < 5 || (!x.result.topout && x.result.pieces < 15));
+  r.qc1 = main.some(x => inputs(x) < 5 || x.result.pieces < 10);
   r.qc2 = main.some(x => blurSec(x) > 5);
   r.qc3 = post.length === 2 && new Set(post.flatMap(p => LIK.map(k => p[k]))).size === 1;
   r.qc4 = !!d.is_repeat;

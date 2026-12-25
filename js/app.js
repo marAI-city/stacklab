@@ -69,7 +69,7 @@ const BOTP = BOT_SKILLS[S.botSkill];
 const mark = name => S.screens.push([name, now()]);
 const pm = new C.PlayerModel(1.0, 1.6);                     // player model carried across games (skill estimate)
 
-const goalOf = lp => Math.max(4, Math.min(CONFIG.GOAL_CAP || 48, 2 * lp + 2));
+const FULL_RULE = `블록이 맨 위까지 쌓이면 판이 비워지고 <b>${C.REFILL_S}초 뒤에 이어집니다.</b> 그동안에도 시간은 흐르고, 지운 줄 수는 그대로입니다.`;
 
 // ---------------- repeat participation (someone who has seen the comparison questions or debrief knows the purpose) ----------------
 const DONE = "stacklab_done", STARTS = "stacklab_starts";
@@ -168,7 +168,8 @@ async function consent() {
 async function howto() {
   mark("howto");
   show(`<div class="card"><h1>조작 방법</h1>
-  <p>위에서 떨어지는 블록을 움직이고 돌려서 <b>가로 한 줄을 빈틈없이 채우면</b> 그 줄이 지워집니다. 블록이 <b>맨 위까지 쌓이면</b> 그 게임은 끝납니다.</p>
+  <p>위에서 떨어지는 블록을 움직이고 돌려서 <b>가로 한 줄을 빈틈없이 채우면</b> 그 줄이 지워집니다.</p>
+  <p>${FULL_RULE}</p>
   <table class="keys">
    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>왼쪽·오른쪽 이동 (누르고 있으면 계속 이동)</td></tr>
    <tr><td><kbd>↑</kbd> 또는 <kbd>X</kbd></td><td>시계 방향 회전</td></tr>
@@ -186,7 +187,7 @@ async function goalIntro(goal, idx) {
   mark("intro" + idx);
   show(`<div class="card"><h1>${gameName(idx)} / 2</h1>
   <ul><li><b>90초</b> 동안 <b>${goal}줄</b>을 지우는 것이 목표입니다. 목표를 달성해도 시간이 끝날 때까지 계속 하세요.</li>
-  <li>블록이 맨 위까지 쌓이면 그 게임은 바로 끝납니다.</li>
+  <li>${FULL_RULE}</li>
   <li>두 게임은 <b>블록이 나오는 방식이 다를 수 있습니다.</b> 편하게, 평소처럼 해 주세요.</li>
   <li>게임 중 한 번 잠시 멈추고 지금 얼마나 긴장되는지 묻습니다. 숫자 키(1–5)나 버튼으로 답하면 3초 뒤에 이어집니다.</li></ul>
   <div class="row"><button class="btn" id="go">${gameName(idx)} 시작</button></div></div>`);
@@ -220,6 +221,11 @@ function drawBoard(g, cv, s) {
     const c = g.cur, cells = C.ROT[c.k][c.r], gy = g.ghostY();
     if (gy !== c.y) for (const [cx, cy] of cells) if (gy + cy >= C.HID) cell(ctx, c.x + cx, gy + cy - C.HID, s, COLORS[c.k], "ghost");
     for (const [cx, cy] of cells) if (c.y + cy >= C.HID) cell(ctx, c.x + cx, c.y + cy - C.HID, s, COLORS[c.k]);
+  }
+  if (g.refillAt !== null && !g.over) {
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = `700 ${Math.round(s * 0.8)}px system-ui, sans-serif`;
+    ctx.fillText("판이 가득 찼어요", cv.width / 2, cv.height * 0.42);
+    ctx.fillText(`${Math.max(1, Math.ceil((g.refillAt - g.gt()) / 1000))}초 뒤 새 판`, cv.width / 2, cv.height * 0.42 + s * 1.3);
   }
   const t = g.gt();
   g.popups = g.popups.filter(p => t - p.t < 1100);
@@ -343,7 +349,7 @@ function playGame({ label, cond, dur, goal, r0, nProbes, practice, quit }) {
       if (dbg) { const d = g.decisions[g.decisions.length - 1] || {}; dbg.textContent = `cond ${cond}  B ${C.CONDITIONS[cond].B}\nspent ${d.spent}  kl ${d.kl}  eta ${d.eta}\np ${g.beliefNow().toFixed(3)}  beta ${pm.beta.toFixed(2)}  spp ${pm.spp.toFixed(2)}\npi ${(d.pi || []).map(x => x.toFixed(2)).join(" ")}`; }
       if (g.over && !ended) {
         ended = true; held = null;
-        const r = g.result, msg = r.why === "topout" ? "블록이 맨 위까지 쌓였습니다" : r.why === "quit" ? "그만하기" : "시간 종료";
+        const r = g.result, msg = r.why === "quit" ? "그만하기" : "시간 종료";
         setOv(`<div class="in"><div class="q">${msg}</div><p>${practice ? `지운 줄: <b>${r.lines}</b>` : `지운 줄: <b>${r.lines}</b> / 목표 ${goal}` + (r.success ? " · 목표 달성!" : "")}</p></div>`);
         window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku);
         window.removeEventListener("blur", onBlur); document.removeEventListener("visibilitychange", onVis);
@@ -503,7 +509,7 @@ async function main() {
   S.games.push(pr.record());
   const Lp = pr.result.lines;
   await assigned;
-  const goal = goalOf(Lp); S.goal = goal; S.practiceLines = Lp;
+  const goal = C.goalOf(Lp); S.goal = goal; S.practiceLines = Lp;
   const r0 = (Lp + 0.5) / DUR("PRACTICE");
   for (let i = 0; i < 2; i++) {
     await goalIntro(goal, i);

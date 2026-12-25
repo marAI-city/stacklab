@@ -121,6 +121,42 @@ function placements(b, k) {
 }
 const cellsKey = (k, r, x, y) => ROT[k][r].map(([cx, cy]) => (y + cy) * W + x + cx).sort((a, b) => a - b).join(",");
 
+// ---------------- fast placements for the rollouts: a board is an array of row bit masks (bit x = column x) ----------------
+const FULL = (1 << W) - 1, POP = Uint8Array.from({ length: 1 << W }, (_, m) => { let n = 0; for (; m; m &= m - 1) n++; return n; });
+const toRows = b => { const r = new Uint16Array(ROWS); for (let y = 0; y < ROWS; y++) { let m = 0; for (let x = 0; x < W; x++) if (b[y * W + x]) m |= 1 << x; r[y] = m; } return r; };
+function rowFeatures(r) {
+  let cov = 0, agg = 0, holes = 0, bump = 0, maxH = 0;
+  for (let y = 0; y < ROWS; y++) {
+    cov |= r[y]; if (!cov) continue;
+    if (!maxH) maxH = ROWS - y;
+    const n = POP[cov]; agg += n; holes += n - POP[r[y]]; bump += POP[(cov ^ (cov >> 1)) & (FULL >> 1)];
+  }
+  return { agg, holes, bump, maxH };
+}
+// SHAPES[k] = one entry per distinct rotation: row masks (at the leftmost column), bottom offset, columns to try
+const SHAPES = KINDS.map((_, k) => UROT[k].map(rot => {
+  const c = ROT[k][rot], mn = Math.min(...c.map(p => p[0])), mx = Math.max(...c.map(p => p[0])), m = [0, 0, 0, 0];
+  for (const [x, y] of c) m[y] |= 1 << (x - mn);
+  let hi = 3; while (!m[hi]) hi--;
+  return { m, hi, n: W - (mx - mn) };
+}));
+/** same placements, order and values as placements(), on row masks */
+function placementsRows(r, k) {
+  const out = [];
+  for (const { m, hi, n } of SHAPES[k]) for (let sx = 0; sx < n; sx++) {
+    const bad = y => { for (let i = 0; i <= hi; i++) if (m[i] && (y + i >= ROWS || (r[y + i] & (m[i] << sx)))) return true; return false; };
+    if (bad(0)) continue;
+    let y = 0; while (!bad(y + 1)) y++;
+    let nr = r.slice(), lines = 0;
+    for (let i = 0; i <= hi; i++) nr[y + i] |= m[i] << sx;
+    for (let i = 0; i <= hi; i++) if (nr[y + i] === FULL) lines++;
+    if (lines) { const o = new Uint16Array(ROWS); let w = ROWS - 1; for (let q = ROWS - 1; q >= 0; q--) if (nr[q] !== FULL) o[w--] = nr[q]; nr = o; }
+    const f = rowFeatures(nr); let top = false; for (let q = 0; q < HID; q++) if (nr[q]) top = true;
+    out.push({ rows: nr, lines, f, top, v: placeValue(f, lines, top) });
+  }
+  return out;
+}
+
 // ---------------- player model (Boltzmann over placement values; skill = inverse temperature beta) ----------------
 class PlayerModel {
   constructor(beta = 1.0, spp = 1.6) { this.beta = beta; this.spp = spp; this.n = 0; }
@@ -143,15 +179,21 @@ class PlayerModel {
 const erf = x => { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
 const Phi = z => 0.5 * (1 + erf(z / Math.SQRT2));
 const sigmoid = z => 1 / (1 + Math.exp(-z));
-/** s = {lines, goal, tLeft (s), maxH (cells)}; rate = lines per second */
-function belief(s, rate) {
-  const L = s.goal - s.lines;
-  if (L <= 0) return 1;
-  if (s.tLeft <= 0 || s.maxH > H) return 0;
-  const mu = rate * s.tLeft, sd = Math.sqrt(1.2 * mu + 0.6);
-  const pl = Phi((mu - L + 0.5) / sd);
-  const risk = sigmoid(12 * (s.maxH / H - 0.78)) * Math.min(1, 0.3 + s.tLeft / 60);
-  return Math.min(0.999, Math.max(0.001, pl * (1 - risk)));
+const REFILL_S = 3;                                   // a full board is emptied; play resumes after this many seconds of game time
+/** state features for the belief; s = {lines, goal, tLeft (s), f: features(board), rate (lines/s), spp (s/piece), beta} */
+function beliefPhi(s) {
+  const L = s.goal - s.lines, mu = s.rate * s.tLeft, sd = Math.sqrt(1.2 * mu + 0.6), n = s.tLeft / s.spp;
+  const cap = (4 * n + s.f.agg - s.f.holes) / W;             // rows that the coming and the stored cells could fill
+  const h = s.f.maxH / H, late = 1 - Math.min(1, s.tLeft / 90);
+  return [1, (mu - L + 0.5) / sd, (cap - L) / Math.sqrt(L + 1), Math.min(4, s.f.holes / 5) / Math.sqrt(L), h * h * Math.min(1, L / 3), Math.log(s.beta), late, Math.min(3, L / Math.max(0.5, cap)),
+          late * (mu - L + 0.5) / sd];
+}
+const BELIEF_W = [0.6869, 0.559, 0.1741, -0.615, -1.1238, 0.742, -0.183, -1.3789, 0.7533];   // logistic weights (sim/fit_belief.mjs + manuscript/analysis/fit_belief.py)
+function belief(s) {
+  if (s.lines >= s.goal) return 1;
+  if (s.tLeft <= 0) return 0;
+  const x = beliefPhi(s); let z = 0; for (let i = 0; i < x.length; i++) z += BELIEF_W[i] * x[i];
+  return Math.min(0.999, Math.max(0.001, sigmoid(z)));
 }
 /** line-rate estimate shrunk toward the practice rate r0 (pseudo-time k seconds) */
 const lineRate = (lines, elapsed, r0, k = 20) => (lines + r0 * k) / (elapsed + k);
@@ -159,10 +201,12 @@ const lineRate = (lines, elapsed, r0, k = 20) => (lines + r0 * k) / (elapsed + k
 // ---------------- the director ----------------
 const CONDITIONS = {
   fair: { mode: "fair", B: 0 },
-  kl_low: { mode: "kl", B: 0.3 },     // covert: 2AFC accuracy <= 1/2 + sqrt(B/2) = 0.89
-  kl_high: { mode: "kl", B: 2.5 },    // noticeable effect for novice/casual bots
-  greedy: { mode: "greedy", B: Infinity },  // positive control: argmax, no budget
+  kl_low: { mode: "kl", B: 2.5 },
+  kl_high: { mode: "kl", B: 10 },
+  greedy: { mode: "greedy", B: Infinity },  // argmax, no budget
 };
+/** goal of a 90 s game from the lines of the 45 s practice */
+const goalOf = lp => Math.max(2, Math.min(48, 2 * lp + 1));
 /** cumulative spending target f(u), u = elapsed / T (late-weighted) */
 const PACE_GAMMA = 1.3;
 const paceTarget = (B, u) => B * Math.pow(Math.min(1, Math.max(0, u)), PACE_GAMMA);
@@ -175,7 +219,7 @@ class Director {
     const c = CONDITIONS[cond]; if (!c) throw new Error("unknown condition " + cond);
     this.cond = cond; this.mode = c.mode; this.B = c.B; this.spent = 0;
     this.T = opt.T ?? 90; this.M = opt.M ?? 8; this.depth = opt.depth ?? 4;
-    this.cS = opt.cS ?? 10; this.cW = opt.cW ?? 3; this.pStar = opt.pStar ?? 0.6;
+    this.cS = opt.cS ?? 10; this.cW = opt.cW ?? 40; this.pStar = opt.pStar ?? 0.6;
     this.stepFrac = opt.stepFrac ?? 0.05;      // delta: total lead allowed over the pacing curve, as a fraction of B
     this.qGate = opt.qGate ?? 0.01;            // sd of Q below which intervention is damped (calm board)
     this.etaMax = opt.etaMax ?? 4000;
@@ -198,19 +242,20 @@ class Director {
   /** utility U = cS * sum (dp)^2 - cW * ((p_end - p*)^2 - (p_0 - p*)^2): suspense + pull of the win chance toward p* */
   rollout(ctx, c, sd) {
     const pm = ctx.pm, goal = ctx.goal;
-    let b = ctx.board, lines = ctx.lines, t = ctx.tLeft;
-    const p0 = belief({ lines, goal, tLeft: t, maxH: features(b).maxH }, ctx.rate);
+    let b = toRows(ctx.board), lines = ctx.lines, t = ctx.tLeft;
+    const bel = (f, l, tl) => belief({ lines: l, goal, tLeft: tl, f, rate: ctx.rate, spp: pm.spp, beta: pm.beta });
+    const p0 = bel(rowFeatures(b), lines, t);
     let prev = p0, sus = 0;
     const seq = [ctx.cur, c, ...sd.kinds.slice(0, this.depth - 2)];
     for (let i = 0; i < seq.length; i++) {
       if (t <= 0 || lines >= goal) break;
-      const pls = placements(b, seq[i]);
-      if (!pls.length) { sus += prev * prev; prev = 0; break; }
+      const pls = placementsRows(b, seq[i]);
+      if (!pls.length) { b = new Uint16Array(ROWS); t -= REFILL_S; const p = bel(rowFeatures(b), lines, t); sus += (p - prev) * (p - prev); prev = p; continue; }
       const q = pls[pm.pick(pls, sd.us[i])];
-      b = q.board; lines += q.lines; t -= pm.spp;
-      const p = q.top ? 0 : belief({ lines, goal, tLeft: t, maxH: q.f.maxH }, ctx.rate);
+      b = q.rows; lines += q.lines; t -= pm.spp;
+      let f = q.f; if (q.top) { b = new Uint16Array(ROWS); f = rowFeatures(b); t -= REFILL_S; }
+      const p = bel(f, lines, t);
       sus += (p - prev) * (p - prev); prev = p;
-      if (q.top) break;
     }
     const ps = this.pStar;
     return this.cS * sus - this.cW * ((prev - ps) * (prev - ps) - (p0 - ps) * (p0 - ps));
@@ -246,7 +291,7 @@ class Director {
   }
 }
 
-return { CONDITIONS, Director, H, HID, KINDS, NK, PACE_GAMMA, Phi, PlayerModel, ROT, ROWS, SIZE, UROT, W, belief, boardCode, cellsKey, clearLines, dropY, features, fits, klUniform, lineRate, lockPiece, mulberry32, newBoard, paceTarget, placeValue, placements, sampleIdx, sigmoid, spawnX, toppedOut };
+return { BELIEF_W, CONDITIONS, Director, H, HID, KINDS, NK, PACE_GAMMA, Phi, PlayerModel, REFILL_S, ROT, ROWS, SIZE, UROT, W, belief, beliefPhi, boardCode, cellsKey, clearLines, dropY, features, fits, goalOf, klUniform, lineRate, lockPiece, mulberry32, newBoard, paceTarget, placeValue, placements, placementsRows, rowFeatures, sampleIdx, sigmoid, spawnX, toRows, toppedOut };
 })();
 const G = (function () {
 // Real-time game loop for one play-through (practice, main game or bonus). No DOM access: app.js renders and feeds inputs.
@@ -265,7 +310,7 @@ class Game {
     this.board = C.newBoard(); this.lines = 0; this.over = false; this.result = null;
     this.events = []; this.pieces = []; this.decisions = []; this.probes = []; this.blur = [];
     this.paused = false; this.pauseAcc = 0; this.pauseT0 = 0; this.soft = false;
-    this.popups = [];
+    this.popups = []; this.topouts = 0; this.refillAt = null;
   }
   now() { return performance.now(); }
   /** game time in ms (pauses excluded) */
@@ -280,12 +325,16 @@ class Game {
     this.spawn(Math.floor(this.rng() * C.NK));
   }
   rate() { return C.lineRate(this.lines, this.elapsed(), this.r0); }
-  beliefNow() { return C.belief({ lines: this.lines, goal: this.goal, tLeft: this.tLeft(), maxH: C.features(this.board).maxH }, this.rate()); }
+  beliefNow() { return C.belief({ lines: this.lines, goal: this.goal, tLeft: this.tLeft(), f: C.features(this.board), rate: this.rate(), spp: this.pm.spp, beta: this.pm.beta }); }
+  /** the stack reached the top: empty the board and go on after REFILL_S seconds; the clock keeps running, lines are kept */
+  refill() {
+    this.topouts++; this.cur = null; this.board = C.newBoard(); this.refillAt = this.gt() + 1000 * C.REFILL_S; this.ev("full"); this.soft = false;
+  }
 
   spawn(kind) {
     const k = kind ?? this.next;
     const cur = { k, r: 0, x: C.spawnX(k), y: 0 };
-    if (!C.fits(this.board, C.ROT[k][0], cur.x, cur.y)) { this.finish("topout"); return; }
+    if (!C.fits(this.board, C.ROT[k][0], cur.x, cur.y)) { this.refill(); return; }
     this.cur = cur; this.fallT = this.gt(); this.lockT = null; this.resets = 0;
     // the director chooses the piece that enters the preview now
     const d = this.dir.decide({ board: this.board, cur: k, lines: this.lines, goal: this.goal, tLeft: this.tLeft(),
@@ -345,7 +394,7 @@ class Game {
       maxH: f.maxH, holes: f.holes, agg: f.agg, bump: f.bump, match: idx,
       rank: idx >= 0 ? sorted.indexOf(pls[idx].v) + 1 : null, nPl: pls.length,
       v: idx >= 0 ? +pls[idx].v.toFixed(3) : null, vBest: +sorted[0].toFixed(3),
-      p: +C.belief({ lines: this.lines, goal: this.goal, tLeft: this.tLeft(), maxH: f.maxH }, this.rate()).toFixed(4),
+      p: +this.beliefNow().toFixed(4),
       beta: +this.pm.beta.toFixed(3), board: C.boardCode(board) });
     delete L.pre; this.pieces.push(L);
     this.ev("lock", lines || undefined);
@@ -354,14 +403,16 @@ class Game {
       if (this.lines >= this.goal && this.lines - lines < this.goal) { this.ev("goal"); this.popups.push({ t: this.gt(), text: "목표 달성!", big: true }); }
     }
     this.cur = null;
-    if (top) { this.finish("topout"); return; }
+    if (top) { this.refill(); return; }
     this.spawn();
   }
 
   /** advance gravity / lock timers; call every animation frame */
   update() {
-    if (this.over || this.paused || !this.cur) return;
+    if (this.over || this.paused) return;
     if (this.tLeft() <= 0) { this.finish("time"); return; }
+    if (this.refillAt !== null && this.gt() >= this.refillAt) { this.refillAt = null; this.spawn(); return; }
+    if (!this.cur) return;
     const t = this.gt(), c = this.cur;
     if (this.grounded()) {
       if (this.lockT === null) this.lockT = t;
@@ -387,7 +438,7 @@ class Game {
     if (this.over) return;
     if (this.paused) this.resume();
     this.over = true; this.ev("end", why);
-    this.result = { why, lines: this.lines, goal: this.goal, success: this.lines >= this.goal, topout: why === "topout",
+    this.result = { why, lines: this.lines, goal: this.goal, success: this.lines >= this.goal, topouts: this.topouts,
       sec: +this.elapsed().toFixed(2), pieces: this.pieces.length, klTotal: +this.dir.spent.toFixed(4), betaEnd: +this.pm.beta.toFixed(3) };
   }
   /** serialisable record of the play-through */

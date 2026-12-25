@@ -60,8 +60,8 @@ if (!isMainThread) {
   } else {
     const AL = "abcdefghjkmnpqrstuvwxyz23456789", rid = () => Array.from({ length: 10 }, () => AL[Math.floor(Math.random() * 31)]).join("");
     const sess = (pid, cell, bad) => { const [d, o] = cell.split("|"), order = o === "fair-first" ? ["fair", d] : [d, "fair"];
-      return JSON.stringify({ pid, v: "0.3.1", phase: "x", pool: "stress", directed: d, order, is_repeat: bad === "repeat",
-        games: order.map((c, i) => ({ label: `게임 ${i + 1}`, cond: c, events: Array.from({ length: bad === "idle" ? 0 : 20 }, (_, k) => [k, "L"]), result: { pieces: 40, topout: false } })),
+      return JSON.stringify({ pid, v: "0.4.0", phase: "x", pool: "stress", directed: d, order, is_repeat: bad === "repeat",
+        games: order.map((c, i) => ({ label: `게임 ${i + 1}`, cond: c, events: Array.from({ length: bad === "idle" ? 0 : 20 }, (_, k) => [k, "L"]), result: { pieces: 40, topouts: 0 } })),
         post: [0, 1].map(i => ({ game: i, enj1: 3, enj2: 4 + i, ten1: 2, ten2: 5, nat: 4, comp: 4 })) }); };
     const J = async p => JSON.parse(await p), span = o => { const v = Object.values(o); return Math.max(...v) - Math.min(...v); };
     for (const useLock of [true, false]) {

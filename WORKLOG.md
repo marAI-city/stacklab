@@ -49,3 +49,9 @@
     was not focused; the key that ends a pause also acted on the piece. Changed: preference question on its own page before the
     manipulation question; neutral bonus buttons and "do not close yet" note; no language/time-zone collection; config
     placeholders hidden. New `sim/human_path_test.mjs` (real key events, whole session). Receiver v4 (QC2, no formulas).
+16. v0.4.0 (2026-12-25), redesign before any human data. Replaying v0.3 in the real engine showed that KL-low (B=0.3) changed nothing
+    (goal rate 0.31 -> 0.32, suspense dz 0.07). Tried: variance-proportional KL allocation (not better, dropped), more rollouts (no gain),
+    fitted belief (Brier 0.150 -> 0.128, kept), larger cW (keeps expert goal rate, kept: 40), budget sweep 0.3-20 and unbounded (2520 game pairs,
+    `sim/sweep_v040.json`). New: B = 2.5 / 10 / unbounded; a full board is emptied and play resumes after 3 s; goal max(2, 2p+1);
+    QC1 < 5 inputs or < 10 pieces; decisions about 7x faster (`placementsRows`, checked against `placements`). Confirmatory tests: pooled experience effect,
+    detection trend over budgets, participants vs ideal observer. Analysis: manuscript/analysis/analyze.py. Receiver v5, sheet sessions_v4.
